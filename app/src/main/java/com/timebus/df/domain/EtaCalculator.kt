@@ -1,0 +1,189 @@
+package com.timebus.df.domain
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class ParadaRota(
+    val stopId: String,
+    val lat: Double,
+    val lng: Double,
+    val offsetSeconds: Int
+)
+
+data class VeiculoGps(
+    val vehicleId: String,
+    val lat: Double,
+    val lng: Double,
+    val heading: Int = 0
+)
+
+data class ServicoHorario(
+    val days: List<Boolean>,
+    val startDate: String,
+    val endDate: String,
+    val departures: List<String>
+)
+
+object EtaCalculator {
+    private val zone: ZoneId = ZoneId.of("America/Sao_Paulo")
+    private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    /**
+     * Calcula as chegadas do dia (passadas, próxima e seguintes) combinando
+     * Previsão em Tempo Real (GPS) com fallback para Horário Programado.
+     */
+    fun calcular(
+        trajeto: TrajetoMonitorado,
+        servicos: List<ServicoHorario>,
+        paradasRota: List<ParadaRota>,
+        veiculos: List<VeiculoGps>,
+        agoraMs: Long = System.currentTimeMillis()
+    ): EstadoTrajeto {
+        val hoje = Instant.ofEpochMilli(agoraMs).atZone(zone).toLocalDate()
+        val programados = calcularHorariosProgramados(trajeto, servicos, hoje, agoraMs)
+        val emTempoReal = calcularPrevisoesTempoReal(trajeto, paradasRota, veiculos, agoraMs)
+
+        // Se houver previsão em tempo real, ela vira a próxima principal e mantém a grade do dia
+        val futurasProgramadas = programados.filter { !it.passou }
+        val passadas = programados.filter { it.passou }
+
+        val combinadasFuturas = if (emTempoReal.isNotEmpty()) {
+            val primeiraReal = emTempoReal.first()
+            // Evita duplicar o mesmo ônibus se o horário programado estiver dentro de 8 min da previsão GPS
+            val restoProgramado = futurasProgramadas.filter {
+                kotlin.math.abs(it.horarioEpochMs - primeiraReal.horarioEpochMs) > 8 * 60_000L
+            }
+            (emTempoReal + restoProgramado).sortedBy { it.horarioEpochMs }
+        } else {
+            futurasProgramadas
+        }
+
+        val todasHoje = (passadas + combinadasFuturas).sortedBy { it.horarioEpochMs }
+
+        return EstadoTrajeto(
+            trajeto = trajeto,
+            proximo = combinadasFuturas.getOrNull(0),
+            seguinte = combinadasFuturas.getOrNull(1),
+            todasHoje = todasHoje,
+            atualizadoEmMs = agoraMs
+        )
+    }
+
+    internal fun calcularHorariosProgramados(
+        trajeto: TrajetoMonitorado,
+        servicos: List<ServicoHorario>,
+        hoje: LocalDate,
+        agoraMs: Long
+    ): List<ChegadaOnibus> {
+        // Mobilibus days[0] = Domingo .. days[6] = Sábado
+        val dayIndex = hoje.dayOfWeek.value % 7
+        val hojeStr = hoje.toString()
+
+        val partidas = servicos
+            .filter { servico ->
+                servico.days.getOrNull(dayIndex) == true &&
+                    (servico.startDate.isBlank() || hojeStr >= servico.startDate) &&
+                    (servico.endDate.isBlank() || hojeStr <= servico.endDate)
+            }
+            .flatMap { it.departures }
+            .distinct()
+
+        return partidas.mapNotNull { dep ->
+            parseDepartureMs(dep, hoje, trajeto.stopOffsetSeconds)?.let { chegadaMs ->
+                val localTime = Instant.ofEpochMilli(chegadaMs).atZone(zone).toLocalTime()
+                ChegadaOnibus(
+                    horarioEpochMs = chegadaMs,
+                    horarioFormatado = localTime.format(timeFormatter),
+                    fonte = FonteHorario.PROGRAMADO,
+                    passou = chegadaMs < agoraMs
+                )
+            }
+        }.sortedBy { it.horarioEpochMs }
+    }
+
+    internal fun calcularPrevisoesTempoReal(
+        trajeto: TrajetoMonitorado,
+        paradasRota: List<ParadaRota>,
+        veiculos: List<VeiculoGps>,
+        agoraMs: Long
+    ): List<ChegadaOnibus> {
+        if (veiculos.isEmpty() || paradasRota.isEmpty()) return emptyList()
+
+        val targetIndex = paradasRota.indexOfFirst { it.stopId == trajeto.stopId }
+        if (targetIndex == -1) return emptyList()
+        val targetOffset = paradasRota[targetIndex].offsetSeconds
+
+        return veiculos.mapNotNull { veiculo ->
+            val nearestIndex = encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
+                ?: return@mapNotNull null
+
+            val vehicleOffset = paradasRota[nearestIndex].offsetSeconds
+            val remainingSeconds = (targetOffset - vehicleOffset).coerceAtLeast(60)
+            val arrivalMs = agoraMs + remainingSeconds * 1000L
+            val localTime = Instant.ofEpochMilli(arrivalMs).atZone(zone).toLocalTime()
+
+            ChegadaOnibus(
+                horarioEpochMs = arrivalMs,
+                horarioFormatado = localTime.format(timeFormatter),
+                fonte = FonteHorario.TEMPO_REAL,
+                veiculoId = veiculo.vehicleId,
+                passou = false
+            )
+        }.sortedBy { it.horarioEpochMs }
+    }
+
+    private fun encontrarParadaMaisProxima(
+        veiculo: VeiculoGps,
+        paradas: List<ParadaRota>,
+        maxIndex: Int
+    ): Int? {
+        var bestIdx = -1
+        var bestDist = Double.MAX_VALUE
+
+        for (i in paradas.indices) {
+            val dist = haversineMeters(veiculo.lat, veiculo.lng, paradas[i].lat, paradas[i].lng)
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+
+        // Só considera veículos que estão a até 1,5 km do traçado e ainda não passaram da parada alvo
+        if (bestIdx == -1 || bestDist > 1500.0 || bestIdx > maxIndex) return null
+        return bestIdx
+    }
+
+    private fun parseDepartureMs(dep: String, hoje: LocalDate, offsetSeconds: Int): Long? {
+        val parts = dep.split(":")
+        if (parts.size < 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+
+        val extraDays = (hour / 24).toLong()
+        val normalizedHour = hour % 24
+        val baseDateTime = hoje.plusDays(extraDays).atTime(LocalTime.of(normalizedHour, minute))
+        return baseDateTime.plusSeconds(offsetSeconds.toLong())
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2) * sin(dLon / 2)
+        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return (r * c).roundToInt().toDouble()
+    }
+}

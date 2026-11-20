@@ -417,6 +417,14 @@ private fun HeroCard(estado: EstadoTrajeto, colors: TimeBusColors) {
                         modifier = Modifier.padding(bottom = 5.dp)
                     )
                 }
+                proximo.horarioProgramadoFormatado?.let { prog ->
+                    Text(
+                        text = "Deveria passar às $prog",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
             } else {
                 Text(
                     text = "Sem mais viagens hoje",
@@ -521,6 +529,8 @@ private fun ArrivalRow(
             }
             Text(
                 text = when {
+                    isProximo && chegada.fonte == FonteHorario.TEMPO_REAL && chegada.horarioProgramadoFormatado != null ->
+                        "GPS • prev. ${chegada.horarioProgramadoFormatado}"
                     isProximo && chegada.fonte == FonteHorario.TEMPO_REAL -> "Próximo • GPS"
                     isProximo -> "Próximo • Tabela"
                     chegada.passou -> "Passou"

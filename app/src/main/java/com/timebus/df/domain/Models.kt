@@ -31,7 +31,8 @@ data class ChegadaOnibus(
     val horarioFormatado: String,
     val fonte: FonteHorario,
     val veiculoId: String? = null,
-    val passou: Boolean = false
+    val passou: Boolean = false,
+    val horarioProgramadoFormatado: String? = null
 )
 
 @Serializable

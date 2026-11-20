@@ -29,7 +29,8 @@ class TrajetoRepository(
                     lat = it.lat,
                     lng = it.lng,
                     heading = it.heading,
-                    seq = it.seq
+                    seq = it.seq,
+                    startTime = it.startTime
                 )
             }
         } catch (_: Exception) {
@@ -50,7 +51,8 @@ class TrajetoRepository(
                             lat = it.lat,
                             lng = it.lng,
                             heading = it.heading,
-                            seq = it.seq
+                            seq = it.seq,
+                            startTime = it.startTime
                         )
                     }
                 }

@@ -131,10 +131,13 @@ open class BusWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.txt_sem_previsao, palette.textPrimary.toArgb())
                 }
 
-                views.setTextViewText(
-                    R.id.txt_horario_proximo,
-                    if (is1x2) proximo.horarioFormatado else "às ${proximo.horarioFormatado}"
-                )
+                val horarioLabel = when {
+                    is1x2 -> proximo.horarioFormatado
+                    layoutId == R.layout.widget_bus && proximo.horarioProgramadoFormatado != null ->
+                        "às ${proximo.horarioFormatado} (prev. ${proximo.horarioProgramadoFormatado})"
+                    else -> "às ${proximo.horarioFormatado}"
+                }
+                views.setTextViewText(R.id.txt_horario_proximo, horarioLabel)
 
                 val isGps = proximo.fonte == FonteHorario.TEMPO_REAL
                 val fonteLabel = when {

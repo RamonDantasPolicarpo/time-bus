@@ -97,7 +97,7 @@ class EtaCalculatorTest {
             ParadaRota(trajeto.stopId, -15.8001, -48.0589, offsetSeconds = 1981)
         )
         val veiculos = listOf(
-            VeiculoGps("v_atrasado", -15.85, -48.09, seq = 2)
+            VeiculoGps("v_atrasado", -15.85, -48.09, seq = 2, startTime = "05:30")
         )
         val servicos = listOf(
             ServicoHorario(
@@ -119,6 +119,7 @@ class EtaCalculatorTest {
         assertNotNull(estado.proximo)
         assertEquals(FonteHorario.TEMPO_REAL, estado.proximo!!.fonte)
         assertEquals("06:15", estado.proximo!!.horarioFormatado)
+        assertEquals("06:03", estado.proximo!!.horarioProgramadoFormatado)
         assertEquals("06:33", estado.seguinte?.horarioFormatado)
     }
 }

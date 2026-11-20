@@ -23,7 +23,8 @@ data class VeiculoGps(
     val lat: Double,
     val lng: Double,
     val heading: Int = 0,
-    val seq: Int? = null
+    val seq: Int? = null,
+    val startTime: String? = null
 )
 
 data class ServicoHorario(
@@ -50,7 +51,7 @@ object EtaCalculator {
     ): EstadoTrajeto {
         val hoje = Instant.ofEpochMilli(agoraMs).atZone(zone).toLocalDate()
         val programados = calcularHorariosProgramados(trajeto, servicos, hoje, agoraMs)
-        val emTempoReal = calcularPrevisoesTempoReal(trajeto, paradasRota, veiculos, agoraMs)
+        val emTempoReal = calcularPrevisoesTempoReal(trajeto, paradasRota, veiculos, hoje, agoraMs)
 
         // Se houver previsão em tempo real, ela vira a próxima principal e mantém a grade do dia
         val futurasProgramadas = programados.filter { !it.passou }
@@ -114,6 +115,7 @@ object EtaCalculator {
         trajeto: TrajetoMonitorado,
         paradasRota: List<ParadaRota>,
         veiculos: List<VeiculoGps>,
+        hoje: LocalDate,
         agoraMs: Long
     ): List<ChegadaOnibus> {
         if (veiculos.isEmpty() || paradasRota.isEmpty()) return emptyList()
@@ -133,12 +135,17 @@ object EtaCalculator {
             val arrivalMs = agoraMs + remainingSeconds * 1000L
             val localTime = Instant.ofEpochMilli(arrivalMs).atZone(zone).toLocalTime()
 
+            val programadoFormatado = veiculo.startTime
+                ?.let { parseDepartureMs(it, hoje, targetOffset) }
+                ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(timeFormatter) }
+
             ChegadaOnibus(
                 horarioEpochMs = arrivalMs,
                 horarioFormatado = localTime.format(timeFormatter),
                 fonte = FonteHorario.TEMPO_REAL,
                 veiculoId = veiculo.vehicleId,
-                passou = false
+                passou = false,
+                horarioProgramadoFormatado = programadoFormatado
             )
         }.sortedBy { it.horarioEpochMs }
     }

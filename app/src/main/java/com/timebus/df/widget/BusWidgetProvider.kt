@@ -108,7 +108,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
 
             if (proximo != null) {
                 val remainingMs = (proximo.horarioEpochMs - nowMs).coerceAtLeast(0L)
-                val remainingMin = remainingMs / 60_000L
+                val remainingMin = if (remainingMs < 30_000L) 0L else (remainingMs + 30_000L) / 60_000L
                 val proxColor = SemanticColors.proximityColorArgb(remainingMin, context)
 
                 val mainLabel = when {

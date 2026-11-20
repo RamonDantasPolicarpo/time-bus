@@ -155,4 +155,44 @@ class EtaCalculatorTest {
         assertNotNull(estado.proximo)
         assertEquals("06:04", estado.proximo!!.horarioFormatado)
     }
+
+    @Test
+    fun `modelo multicriterio considera distancia real, paradas, semaforos e transito em vez de tabela sintetica 40kmh`() {
+        // Reproduz o cenário real do veículo 504149 às 11:26 na linha 0.053:
+        // 17 paradas urbanas (~6,95 km entre Feibox e Hélio Prates CFAP).
+        // A tabela sintética (int: 1269 -> 1981 = 712s) apontava 11 min (40 km/h sem parar),
+        // enquanto o tempo real urbano (Moovit / trânsito + 17 paradas + semáforos) é ~22-23 min (chegada ~11:49).
+        val agoraMs = epochAt(2026, 11, 20, 11, 26)
+        val paradas = (0..17).map { i ->
+            // 17 trechos urbanos de ~409m (~6950m total), int sintético subindo apenas ~42s por trecho
+            val lat = -15.84374 + (i * 0.00350)
+            val lng = -48.04469 - (i * 0.00110)
+            val id = if (i == 17) trajeto.stopId else "p_$i"
+            ParadaRota(id, lat, lng, offsetSeconds = 1269 + i * 42)
+        }
+        val veiculos = listOf(
+            VeiculoGps(
+                vehicleId = "504149",
+                lat = paradas.first().lat,
+                lng = paradas.first().lng,
+                seq = 1,
+                startTime = "10:50",
+                positionTime = "11:26:00",
+                delay = 873
+            )
+        )
+
+        val estado = EtaCalculator.calcular(
+            trajeto = trajeto,
+            servicos = emptyList(),
+            paradasRota = paradas,
+            veiculos = veiculos,
+            agoraMs = agoraMs
+        )
+
+        assertNotNull(estado.proximo)
+        val diffMin = Math.round((estado.proximo!!.horarioEpochMs - agoraMs) / 60_000.0)
+        // Deve prever entre 21 e 24 minutos (e nunca os 11-12 min da tabela sintética)
+        assertTrue("Esperava 21..24 min, mas calculou $diffMin min", diffMin in 21..24)
+    }
 }

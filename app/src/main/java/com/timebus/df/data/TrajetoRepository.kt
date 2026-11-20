@@ -31,7 +31,8 @@ class TrajetoRepository(
                     heading = it.heading,
                     seq = it.seq,
                     startTime = it.startTime,
-                    positionTime = it.positionTime
+                    positionTime = it.positionTime,
+                    delay = it.delay
                 )
             }
         } catch (_: Exception) {
@@ -54,7 +55,8 @@ class TrajetoRepository(
                             heading = it.heading,
                             seq = it.seq,
                             startTime = it.startTime,
-                            positionTime = it.positionTime
+                            positionTime = it.positionTime,
+                            delay = it.delay
                         )
                     }
                 }

@@ -61,5 +61,6 @@ data class VehicleDto(
     val heading: Int = 0,
     val seq: Int? = null,
     val startTime: String? = null,
-    val positionTime: String? = null
+    val positionTime: String? = null,
+    val delay: Int? = null
 )

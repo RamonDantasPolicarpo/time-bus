@@ -389,7 +389,8 @@ private fun HeroCard(estado: EstadoTrajeto, colors: TimeBusColors) {
             )
 
             if (proximo != null) {
-                val min = ((proximo.horarioEpochMs - nowMs) / 60_000L).coerceAtLeast(0L)
+                val remMs = (proximo.horarioEpochMs - nowMs).coerceAtLeast(0L)
+                val min = if (remMs < 30_000L) 0L else (remMs + 30_000L) / 60_000L
                 val accent = SemanticColors.proximityColor(min, colors.isDark)
 
                 Row(

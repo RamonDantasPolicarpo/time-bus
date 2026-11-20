@@ -25,7 +25,8 @@ data class VeiculoGps(
     val heading: Int = 0,
     val seq: Int? = null,
     val startTime: String? = null,
-    val positionTime: String? = null
+    val positionTime: String? = null,
+    val delay: Int? = null
 )
 
 data class ServicoHorario(
@@ -132,8 +133,15 @@ object EtaCalculator {
                 ?: return@mapNotNull null
 
             val interpolatedOffset = interpolarOffsetParada(veiculo, paradasRota, currentIndex, targetIndex)
+            val tableRemaining = (targetOffset - interpolatedOffset).coerceAtLeast(0)
+            val kinematicRemaining = calcularTempoUrbanoMulticriterio(
+                veiculo = veiculo,
+                paradas = paradasRota,
+                currentIndex = currentIndex,
+                targetIndex = targetIndex
+            )
             val ageSeconds = calcularIdadePingSegundos(veiculo.positionTime, hoje, agoraMs)
-            val remainingSeconds = (targetOffset - interpolatedOffset - ageSeconds).coerceAtLeast(0)
+            val remainingSeconds = (maxOf(tableRemaining, kinematicRemaining) - ageSeconds).coerceAtLeast(0)
             val arrivalMs = agoraMs + remainingSeconds * 1000L
             val localTime = Instant.ofEpochMilli(arrivalMs).atZone(zone).toLocalTime()
 
@@ -172,6 +180,73 @@ object EtaCalculator {
         val fraction = (distFromCurr / (distFromCurr + distToNext)).coerceIn(0.0, 1.0)
         val deltaOffset = (next.offsetSeconds - curr.offsetSeconds).coerceAtLeast(0)
         return curr.offsetSeconds + (deltaOffset * fraction).roundToInt()
+    }
+
+    /**
+     * Modelo multicritério estilo Moovit / Google Maps Transit:
+     * Combina distância física de cada trecho (com fator de curvatura viária),
+     * velocidade de cruzeiro por hierarquia da via, tempo de parada (embarque + frenagem/arrancada),
+     * penalidade de semáforos/cruzamentos e fator de trânsito em tempo real extraído do delay do veículo.
+     */
+    private fun calcularTempoUrbanoMulticriterio(
+        veiculo: VeiculoGps,
+        paradas: List<ParadaRota>,
+        currentIndex: Int,
+        targetIndex: Int
+    ): Int {
+        if (currentIndex >= targetIndex) {
+            val dist = haversineMeters(veiculo.lat, veiculo.lng, paradas[targetIndex].lat, paradas[targetIndex].lng)
+            return if (dist < 120.0) 0 else (dist / 6.5).roundToInt()
+        }
+
+        val currStop = paradas[currentIndex]
+        val nextStop = paradas[currentIndex + 1]
+        val firstSegTotal = haversineMeters(currStop.lat, currStop.lng, nextStop.lat, nextStop.lng)
+        val distToNext = haversineMeters(veiculo.lat, veiculo.lng, nextStop.lat, nextStop.lng)
+        val firstFraction = if (firstSegTotal > 10.0) (distToNext / firstSegTotal).coerceIn(0.0, 1.0) else 0.5
+
+        var totalSeconds = estimarTrechoSegundos(
+            straightDistMeters = distToNext,
+            fullSpacingMeters = if (firstSegTotal > 10.0) firstSegTotal else distToNext
+        ) * firstFraction.coerceAtLeast(0.35)
+
+        for (i in (currentIndex + 1) until targetIndex) {
+            val segDist = haversineMeters(paradas[i].lat, paradas[i].lng, paradas[i + 1].lat, paradas[i + 1].lng)
+            totalSeconds += estimarTrechoSegundos(
+                straightDistMeters = segDist,
+                fullSpacingMeters = segDist
+            )
+        }
+
+        // Modulação de trânsito ao vivo baseada no excesso de atraso em relação ao atraso natural da tabela sintética (40 km/h)
+        val currInt = currStop.offsetSeconds
+        val delay = veiculo.delay ?: 0
+        if (currInt > 300 && delay != 0) {
+            val naturalLag = 0.45 * currInt
+            val excessDelay = delay - naturalLag
+            val trafficFactor = (1.0 + (excessDelay / (currInt + 900.0)) * 0.35).coerceIn(0.88, 1.30)
+            totalSeconds *= trafficFactor
+        }
+
+        return totalSeconds.roundToInt()
+    }
+
+    private fun estimarTrechoSegundos(
+        straightDistMeters: Double,
+        fullSpacingMeters: Double
+    ): Double {
+        if (straightDistMeters <= 1.0 || fullSpacingMeters > 1500.0) return 0.0
+        val curvature = if (fullSpacingMeters < 500.0) 1.12 else 1.05
+        val roadDist = straightDistMeters * curvature
+        val cruiseSpeedMps = when {
+            fullSpacingMeters < 350.0 -> 7.2  // ~26 km/h (corredor urbano denso)
+            fullSpacingMeters < 650.0 -> 8.3  // ~30 km/h (avenida arterial)
+            else -> 10.5                      // ~38 km/h (via expressa / EPCT / EPNB)
+        }
+        val driveSeconds = roadDist / cruiseSpeedMps
+        val dwellSeconds = 14.0
+        val signalSeconds = if (fullSpacingMeters < 500.0) 7.0 else 3.0
+        return driveSeconds + dwellSeconds + signalSeconds
     }
 
     private fun calcularIdadePingSegundos(

@@ -20,6 +20,9 @@ import com.timebus.df.worker.BusUpdateWorker
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 open class BusWidgetProvider : AppWidgetProvider() {
 
@@ -38,7 +41,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
         }
 
         BusUpdateWorker.ensurePeriodicScheduled(context)
-        BusUpdateWorker.enqueueImmediate(context)
+        runDirectRefresh(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -46,10 +49,24 @@ open class BusWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_MANUAL_REFRESH -> {
                 RotinaPreferences(context).activateBoost()
-                BusUpdateWorker.enqueueImmediate(context)
+                runDirectRefresh(context)
             }
             ACTION_ALARM_REFRESH -> {
-                BusUpdateWorker.enqueueImmediate(context)
+                runDirectRefresh(context)
+            }
+        }
+    }
+
+    private fun runDirectRefresh(context: Context) {
+        val pendingResult = goAsync()
+        val appCtx = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                BusUpdateWorker.refreshAllWidgetsNow(appCtx)
+            } catch (_: Exception) {
+                BusUpdateWorker.enqueueImmediate(appCtx)
+            } finally {
+                runCatching { pendingResult.finish() }
             }
         }
     }
@@ -128,10 +145,12 @@ open class BusWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.txt_horario_proximo, horarioLabel)
 
                 val isGps = proximo.fonte == FonteHorario.TEMPO_REAL
+                val fastMode = RotinaPreferences(context).isInHighFrequencyMode(nowMs)
+                val prefix = if (fastMode) "⚡" else "●"
                 val fonteLabel = when {
-                    is1x2 -> "●"
-                    isGps -> "● GPS"
-                    else -> "● Tabela"
+                    is1x2 -> prefix
+                    isGps -> "$prefix GPS"
+                    else -> "$prefix Tabela"
                 }
                 views.setTextViewText(R.id.txt_fonte, fonteLabel)
                 views.setTextColor(

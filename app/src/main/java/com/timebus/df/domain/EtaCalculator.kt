@@ -15,7 +15,8 @@ data class ParadaRota(
     val stopId: String,
     val lat: Double,
     val lng: Double,
-    val offsetSeconds: Int
+    val offsetSeconds: Int,
+    val name: String = ""
 )
 
 data class VeiculoGps(
@@ -41,27 +42,42 @@ object EtaCalculator {
     private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
-     * Calcula as chegadas do dia (passadas, próxima e seguintes) combinando
-     * Previsão em Tempo Real (GPS) com fallback para Horário Programado.
+     * Calcula as chegadas do dia combinando Previsão em Tempo Real (GPS) com
+     * estabilização EMA + trava monotônica, progresso da rota e grade programada.
      */
     fun calcular(
         trajeto: TrajetoMonitorado,
         servicos: List<ServicoHorario>,
         paradasRota: List<ParadaRota>,
         veiculos: List<VeiculoGps>,
-        agoraMs: Long = System.currentTimeMillis()
+        agoraMs: Long = System.currentTimeMillis(),
+        estadoAnterior: EstadoTrajeto? = null
     ): EstadoTrajeto {
         val hoje = Instant.ofEpochMilli(agoraMs).atZone(zone).toLocalDate()
         val programados = calcularHorariosProgramados(trajeto, servicos, hoje, agoraMs)
-        val emTempoReal = calcularPrevisoesTempoReal(trajeto, paradasRota, veiculos, hoje, agoraMs)
+        val brutosTempoReal = calcularPrevisoesTempoReal(trajeto, paradasRota, veiculos, hoje, agoraMs)
 
-        // Se houver previsão em tempo real, ela vira a próxima principal e mantém a grade do dia
+        // Aplica filtro EMA + trava monotônica usando a leitura anterior do mesmo veículo
+        val anterioresPorVeiculo = estadoAnterior?.veiculosTempoReal
+            ?.mapNotNull { c -> c.veiculoId?.let { id -> id to c } }
+            ?.toMap()
+            ?: emptyMap()
+        val tempoDecorridoMs = estadoAnterior?.atualizadoEmMs
+            ?.takeIf { it > 0L }
+            ?.let { (agoraMs - it).coerceAtLeast(0L) }
+            ?: 0L
+
+        val emTempoReal = brutosTempoReal.map { nova ->
+            val anterior = nova.veiculoId?.let { anterioresPorVeiculo[it] }
+                ?: estadoAnterior?.proximo?.takeIf { it.veiculoId != null && it.veiculoId == nova.veiculoId }
+            estabilizarPrevisao(nova, anterior, tempoDecorridoMs, agoraMs)
+        }.sortedBy { it.horarioEpochMs }
+
         val futurasProgramadas = programados.filter { !it.passou }
         val passadas = programados.filter { it.passou }
 
         val combinadasFuturas = if (emTempoReal.isNotEmpty()) {
             val primeiraReal = emTempoReal.first()
-            // Mantém apenas horários programados posteriores à previsão GPS (+8 min de margem)
             val restoProgramado = futurasProgramadas.filter {
                 it.horarioEpochMs > primeiraReal.horarioEpochMs + 8 * 60_000L
             }
@@ -70,14 +86,120 @@ object EtaCalculator {
             futurasProgramadas
         }
 
-        val todasHoje = (passadas + combinadasFuturas).sortedBy { it.horarioEpochMs }
+        val proximo = combinadasFuturas.getOrNull(0)
+        val progresso = proximo?.takeIf { it.fonte == FonteHorario.TEMPO_REAL }?.let { prox ->
+            val veiculo = veiculos.firstOrNull { it.vehicleId == prox.veiculoId }
+            if (veiculo != null) construirProgressoRota(trajeto, paradasRota, veiculo) else null
+        }
 
         return EstadoTrajeto(
             trajeto = trajeto,
-            proximo = combinadasFuturas.getOrNull(0),
+            proximo = proximo,
             seguinte = combinadasFuturas.getOrNull(1),
-            todasHoje = todasHoje,
+            todasHoje = (passadas + combinadasFuturas).sortedBy { it.horarioEpochMs },
+            veiculosTempoReal = emTempoReal,
+            gradeProgramada = programados,
+            progresso = progresso,
             atualizadoEmMs = agoraMs
+        )
+    }
+
+    /**
+     * Filtro EMA + Trava Monotônica (Ratchet) estilo Moovit / Google Maps:
+     * - Se o ônibus parou em semáforo/ponto e o ETA bruto subiu até 120s, segura os minutos
+     *   restantes anteriores (não deixa o contador subir na tela, apenas espera o tempo passar).
+     * - Se o atraso piorar mais de 120s (engarrafamento real) ou quando o ônibus avança,
+     *   suaviza com EMA (65% anterior + 35% novo).
+     */
+    internal fun estabilizarPrevisao(
+        nova: ChegadaOnibus,
+        anterior: ChegadaOnibus?,
+        tempoDecorridoMs: Long,
+        agoraMs: Long
+    ): ChegadaOnibus {
+        if (anterior == null || anterior.fonte != FonteHorario.TEMPO_REAL) return nova
+        if (tempoDecorridoMs <= 0L || tempoDecorridoMs > 10 * 60_000L) return nova
+
+        val deltaEpochMs = nova.horarioEpochMs - anterior.horarioEpochMs
+        val remAnteriorNoMomentoMs = (anterior.horarioEpochMs - (agoraMs - tempoDecorridoMs)).coerceAtLeast(0L)
+
+        val estabilizadoMs = when {
+            // Pequena piora (<= 120s, ex.: semáforo): segura o tempo restante que já era exibido (ou o novo, o que for menor)
+            deltaEpochMs in 1L..120_000L -> {
+                val tetoMonotonicoMs = agoraMs + remAnteriorNoMomentoMs
+                minOf(nova.horarioEpochMs, tetoMonotonicoMs)
+            }
+            // Piora grande (> 120s, trânsito pesado) ou avanço normal: suaviza com EMA
+            else -> {
+                (anterior.horarioEpochMs * 0.65 + nova.horarioEpochMs * 0.35).roundToLong()
+            }
+        }.coerceAtLeast(agoraMs)
+
+        val localTime = Instant.ofEpochMilli(estabilizadoMs).atZone(zone).toLocalTime()
+        return nova.copy(
+            horarioEpochMs = estabilizadoMs,
+            horarioFormatado = localTime.format(timeFormatter)
+        )
+    }
+
+    private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()
+
+    private fun construirProgressoRota(
+        trajeto: TrajetoMonitorado,
+        paradasRota: List<ParadaRota>,
+        veiculo: VeiculoGps
+    ): ProgressoRota? {
+        val targetIndex = paradasRota.indexOfFirst { it.stopId == trajeto.stopId }
+        if (targetIndex == -1) return null
+        val seqIdx = veiculo.seq?.let { it - 1 }?.takeIf { it in 0..targetIndex }
+        val currentIndex = seqIdx
+            ?: encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
+            ?: return null
+
+        var distMeters = 0.0
+        if (currentIndex < targetIndex) {
+            distMeters += haversineMeters(
+                veiculo.lat,
+                veiculo.lng,
+                paradasRota[currentIndex + 1].lat,
+                paradasRota[currentIndex + 1].lng
+            )
+            for (i in (currentIndex + 1) until targetIndex) {
+                distMeters += haversineMeters(
+                    paradasRota[i].lat,
+                    paradasRota[i].lng,
+                    paradasRota[i + 1].lat,
+                    paradasRota[i + 1].lng
+                )
+            }
+        }
+
+        val startTimeline = (currentIndex - 1).coerceAtLeast(0)
+        val timeline = (startTimeline..targetIndex).map { idx ->
+            val p = paradasRota[idx]
+            ParadaTimeline(
+                stopId = p.stopId,
+                nome = p.name.ifBlank { "Parada ${idx + 1}" },
+                passou = idx < currentIndex,
+                atual = idx == currentIndex,
+                alvo = idx == targetIndex
+            )
+        }
+
+        val fracao = if (targetIndex > 0) {
+            (currentIndex.toFloat() / targetIndex.toFloat()).coerceIn(0.05f, 1f)
+        } else 1f
+
+        val atrasoMin = veiculo.delay?.takeIf { kotlin.math.abs(it) >= 120 }?.let { it / 60 }
+
+        return ProgressoRota(
+            veiculoId = veiculo.vehicleId,
+            paradaAtualNome = paradasRota[currentIndex].name.ifBlank { "Parada ${currentIndex + 1}" },
+            paradasRestantes = (targetIndex - currentIndex).coerceAtLeast(0),
+            distanciaRestanteKm = ((distMeters * 1.08) / 100.0).roundToInt() / 10.0,
+            progressoFracao = fracao,
+            atrasoMinutos = atrasoMin,
+            timeline = timeline
         )
     }
 
@@ -87,7 +209,6 @@ object EtaCalculator {
         hoje: LocalDate,
         agoraMs: Long
     ): List<ChegadaOnibus> {
-        // Mobilibus days[0] = Domingo .. days[6] = Sábado
         val dayIndex = hoje.dayOfWeek.value % 7
         val hojeStr = hoje.toString()
 
@@ -149,13 +270,16 @@ object EtaCalculator {
                 ?.let { parseDepartureMs(it, hoje, targetOffset) }
                 ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(timeFormatter) }
 
+            val atrasoMin = veiculo.delay?.takeIf { kotlin.math.abs(it) >= 120 }?.let { it / 60 }
+
             ChegadaOnibus(
                 horarioEpochMs = arrivalMs,
                 horarioFormatado = localTime.format(timeFormatter),
                 fonte = FonteHorario.TEMPO_REAL,
                 veiculoId = veiculo.vehicleId,
                 passou = false,
-                horarioProgramadoFormatado = programadoFormatado
+                horarioProgramadoFormatado = programadoFormatado,
+                atrasoMinutos = atrasoMin
             )
         }.sortedBy { it.horarioEpochMs }
     }
@@ -182,12 +306,6 @@ object EtaCalculator {
         return curr.offsetSeconds + (deltaOffset * fraction).roundToInt()
     }
 
-    /**
-     * Modelo multicritério estilo Moovit / Google Maps Transit:
-     * Combina distância física de cada trecho (com fator de curvatura viária),
-     * velocidade de cruzeiro por hierarquia da via, tempo de parada (embarque + frenagem/arrancada),
-     * penalidade de semáforos/cruzamentos e fator de trânsito em tempo real extraído do delay do veículo.
-     */
     private fun calcularTempoUrbanoMulticriterio(
         veiculo: VeiculoGps,
         paradas: List<ParadaRota>,
@@ -218,7 +336,6 @@ object EtaCalculator {
             )
         }
 
-        // Modulação de trânsito ao vivo baseada no excesso de atraso em relação ao atraso natural da tabela sintética (40 km/h)
         val currInt = currStop.offsetSeconds
         val delay = veiculo.delay ?: 0
         if (currInt > 300 && delay != 0) {
@@ -239,9 +356,9 @@ object EtaCalculator {
         val curvature = if (fullSpacingMeters < 500.0) 1.12 else 1.05
         val roadDist = straightDistMeters * curvature
         val cruiseSpeedMps = when {
-            fullSpacingMeters < 350.0 -> 7.2  // ~26 km/h (corredor urbano denso)
-            fullSpacingMeters < 650.0 -> 8.3  // ~30 km/h (avenida arterial)
-            else -> 10.5                      // ~38 km/h (via expressa / EPCT / EPNB)
+            fullSpacingMeters < 350.0 -> 7.2
+            fullSpacingMeters < 650.0 -> 8.3
+            else -> 10.5
         }
         val driveSeconds = roadDist / cruiseSpeedMps
         val dwellSeconds = 14.0
@@ -280,7 +397,6 @@ object EtaCalculator {
             }
         }
 
-        // Só considera veículos que estão a até 1,5 km do traçado e ainda não passaram da parada alvo
         if (bestIdx == -1 || bestDist > 1500.0 || bestIdx > maxIndex) return null
         return bestIdx
     }

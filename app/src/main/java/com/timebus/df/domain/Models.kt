@@ -32,7 +32,28 @@ data class ChegadaOnibus(
     val fonte: FonteHorario,
     val veiculoId: String? = null,
     val passou: Boolean = false,
-    val horarioProgramadoFormatado: String? = null
+    val horarioProgramadoFormatado: String? = null,
+    val atrasoMinutos: Int? = null
+)
+
+@Serializable
+data class ParadaTimeline(
+    val stopId: String,
+    val nome: String,
+    val passou: Boolean,
+    val atual: Boolean,
+    val alvo: Boolean
+)
+
+@Serializable
+data class ProgressoRota(
+    val veiculoId: String,
+    val paradaAtualNome: String,
+    val paradasRestantes: Int,
+    val distanciaRestanteKm: Double,
+    val progressoFracao: Float,
+    val atrasoMinutos: Int? = null,
+    val timeline: List<ParadaTimeline> = emptyList()
 )
 
 @Serializable
@@ -41,6 +62,9 @@ data class EstadoTrajeto(
     val proximo: ChegadaOnibus? = null,
     val seguinte: ChegadaOnibus? = null,
     val todasHoje: List<ChegadaOnibus> = emptyList(),
+    val veiculosTempoReal: List<ChegadaOnibus> = emptyList(),
+    val gradeProgramada: List<ChegadaOnibus> = emptyList(),
+    val progresso: ProgressoRota? = null,
     val atualizadoEmMs: Long = 0L,
     val erro: String? = null
 )

@@ -54,6 +54,6 @@ class RotinaPreferences(context: Context) {
     companion object {
         private const val KEY_BOOST_UNTIL = "boost_until_ms"
         private const val KEY_ROTINAS = "janelas_rotina"
-        const val BOOST_DURATION_MS = 20 * 60 * 1000L
+        const val BOOST_DURATION_MS = 15 * 60 * 1000L
     }
 }

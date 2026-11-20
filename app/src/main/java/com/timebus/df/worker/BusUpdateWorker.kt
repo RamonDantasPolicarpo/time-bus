@@ -12,6 +12,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -29,46 +30,49 @@ class BusUpdateWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val context = applicationContext
-        val prefs = RotinaPreferences(context)
-        val repo = TrajetoRepository(context)
-        val manager = AppWidgetManager.getInstance(context)
-        val widgetIds = listOf(
-            BusWidgetProvider::class.java,
-            BusWidget2x2Provider::class.java,
-            BusWidget1x2Provider::class.java
-        ).flatMap { clazz ->
-            manager.getAppWidgetIds(ComponentName(context, clazz)).toList()
-        }
-
-        val trajetoIds = widgetIds.map { prefs.getWidgetTrajetoId(it) }.distinct()
-        val estados = trajetoIds.associateWith { id ->
-            repo.atualizarTrajeto(PresetTrajetos.porId(id))
-        }
-
-        for (widgetId in widgetIds) {
-            val trajetoId = prefs.getWidgetTrajetoId(widgetId)
-            val estado = estados[trajetoId] ?: continue
-            BusWidgetProvider.renderWidget(context, manager, widgetId, estado)
-        }
-
-        val nowMs = System.currentTimeMillis()
-        val hasApproachingBus = estados.values.any { estado ->
-            val prox = estado.proximo ?: return@any false
-            (prox.horarioEpochMs - nowMs) in 0L..(15 * 60_000L)
-        }
-
-        if (widgetIds.isNotEmpty() && (prefs.isInHighFrequencyMode() || hasApproachingBus)) {
-            scheduleHighFrequencyAlarm(context)
-        }
-
+        refreshAllWidgetsNow(applicationContext)
         return Result.success()
     }
 
     companion object {
         private const val PERIODIC_WORK_NAME = "timebus_periodic_refresh"
         private const val IMMEDIATE_WORK_NAME = "timebus_immediate_refresh"
-        private const val HIGH_FREQ_INTERVAL_MS = 60 * 1000L
+        private const val FAST_MODE_INTERVAL_MS = 30 * 1000L
+        private const val STANDBY_INTERVAL_MS = 4 * 60 * 1000L
+
+        suspend fun refreshAllWidgetsNow(context: Context) {
+            val prefs = RotinaPreferences(context)
+            val repo = TrajetoRepository(context)
+            val manager = AppWidgetManager.getInstance(context)
+            val widgetIds = listOf(
+                BusWidgetProvider::class.java,
+                BusWidget2x2Provider::class.java,
+                BusWidget1x2Provider::class.java
+            ).flatMap { clazz ->
+                manager.getAppWidgetIds(ComponentName(context, clazz)).toList()
+            }
+
+            if (widgetIds.isEmpty()) return
+
+            val trajetoIds = widgetIds.map { prefs.getWidgetTrajetoId(it) }.distinct()
+            val estados = trajetoIds.associateWith { id ->
+                repo.atualizarTrajeto(PresetTrajetos.porId(id))
+            }
+
+            for (widgetId in widgetIds) {
+                val trajetoId = prefs.getWidgetTrajetoId(widgetId)
+                val estado = estados[trajetoId] ?: continue
+                BusWidgetProvider.renderWidget(context, manager, widgetId, estado)
+            }
+
+            // Se Modo Rápido ativo (toque ou Janela de Rotina): 30s; senão Standby: 4 min
+            val nextIntervalMs = if (prefs.isInHighFrequencyMode()) {
+                FAST_MODE_INTERVAL_MS
+            } else {
+                STANDBY_INTERVAL_MS
+            }
+            scheduleNextAlarm(context, nextIntervalMs)
+        }
 
         fun ensurePeriodicScheduled(context: Context) {
             val constraints = Constraints.Builder()
@@ -87,7 +91,9 @@ class BusUpdateWorker(
         }
 
         fun enqueueImmediate(context: Context) {
-            val request = OneTimeWorkRequestBuilder<BusUpdateWorker>().build()
+            val request = OneTimeWorkRequestBuilder<BusUpdateWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,
                 ExistingWorkPolicy.REPLACE,
@@ -95,7 +101,7 @@ class BusUpdateWorker(
             )
         }
 
-        fun scheduleHighFrequencyAlarm(context: Context) {
+        fun scheduleNextAlarm(context: Context, delayMs: Long) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, BusWidgetProvider::class.java).apply {
                 action = BusWidgetProvider.ACTION_ALARM_REFRESH
@@ -108,7 +114,7 @@ class BusUpdateWorker(
             )
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + HIGH_FREQ_INTERVAL_MS,
+                System.currentTimeMillis() + delayMs,
                 pendingIntent
             )
         }

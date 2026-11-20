@@ -91,16 +91,20 @@ class TrajetoRepository(
                 stopId = it.stopId,
                 lat = it.lat,
                 lng = it.lng,
-                offsetSeconds = it.offsetSeconds
+                offsetSeconds = it.offsetSeconds,
+                name = it.name
             )
         } ?: emptyList()
+
+        val estadoAnterior = cache.getSnapshot(trajeto.id)
 
         val estado = EtaCalculator.calcular(
             trajeto = trajeto,
             servicos = servicos,
             paradasRota = paradas,
             veiculos = veiculos,
-            agoraMs = agoraMs
+            agoraMs = agoraMs,
+            estadoAnterior = estadoAnterior
         ).copy(erro = erroGps)
 
         cache.saveSnapshot(trajeto.id, estado)

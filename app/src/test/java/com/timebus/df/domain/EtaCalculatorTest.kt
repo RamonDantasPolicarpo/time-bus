@@ -194,5 +194,40 @@ class EtaCalculatorTest {
         val diffMin = Math.round((estado.proximo!!.horarioEpochMs - agoraMs) / 60_000.0)
         // Deve prever entre 21 e 24 minutos (e nunca os 11-12 min da tabela sintética)
         assertTrue("Esperava 21..24 min, mas calculou $diffMin min", diffMin in 21..24)
+        assertNotNull(estado.progresso)
+        assertEquals(17, estado.progresso!!.paradasRestantes)
+    }
+
+    @Test
+    fun `trava monotonica evita que o contador suba em paradas curtas de semaforo`() {
+        val t0 = epochAt(2026, 11, 20, 11, 0)
+        // Em t0, faltavam 10 min (chegada 11:10)
+        val anterior = ChegadaOnibus(
+            horarioEpochMs = t0 + 10 * 60_000L,
+            horarioFormatado = "11:10",
+            fonte = FonteHorario.TEMPO_REAL,
+            veiculoId = "v1"
+        )
+        // 30s depois, o ônibus parou no sinal e a leitura bruta subiu +70s (para 11:11:10)
+        val t1 = t0 + 30_000L
+        val novaBruta = anterior.copy(
+            horarioEpochMs = t0 + 11 * 60_000L + 10_000L,
+            horarioFormatado = "11:11"
+        )
+
+        val estabilizada = EtaCalculator.estabilizarPrevisao(
+            nova = novaBruta,
+            anterior = anterior,
+            tempoDecorridoMs = 30_000L,
+            agoraMs = t1
+        )
+
+        val remAnteriorMin = (anterior.horarioEpochMs - t0 + 30_000L) / 60_000L
+        val remEstabilizadoMin = (estabilizada.horarioEpochMs - t1 + 30_000L) / 60_000L
+        // O contador em minutos não pode subir de 10 min para 11 min por causa de um semáforo
+        assertTrue(
+            "Esperava <= $remAnteriorMin min, mas subiu para $remEstabilizadoMin min",
+            remEstabilizadoMin <= remAnteriorMin
+        )
     }
 }

@@ -4,23 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist bus silhouette -->
+    <!-- Minimalist bus centered cleanly inside the 66dp adaptive safe zone (x:38..70, y:36..70) -->
     <path
         android:fillColor="#F4F4F5"
-        android:pathData="M34,30 C34,26.7 36.7,24 40,24 L68,24 C71.3,24 74,26.7 74,30 L74,68 C74,70.2 72.2,72 70,72 L68,72 L68,78 C68,79.7 66.7,81 65,81 L63,81 C61.3,81 60,79.7 60,78 L60,72 L48,72 L48,78 C48,79.7 46.7,81 45,81 L43,81 C41.3,81 40,79.7 40,78 L40,72 L38,72 C35.8,72 34,70.2 34,68 Z" />
+        android:pathData="M40,36 C38.3,36 37,37.3 37,39 L37,65 C37,66.7 38.3,68 40,68 L41,68 L41,71 C41,72.1 41.9,73 43,73 C44.1,73 45,72.1 45,71 L45,68 L63,68 L63,71 C63,72.1 63.9,73 65,73 C66.1,73 67,72.1 67,71 L67,68 L68,68 C69.7,68 71,66.7 71,65 L71,39 C71,37.3 69.7,36 68,36 Z" />
     <!-- Windshield -->
     <path
         android:fillColor="#18181B"
-        android:pathData="M39,32 L69,32 L69,51 L39,51 Z" />
+        android:pathData="M41,41 L67,41 L67,54 L41,54 Z" />
     <!-- Headlights -->
     <path
         android:fillColor="#18181B"
-        android:pathData="M41,60 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:pathData="M43,61 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
     <path
         android:fillColor="#18181B"
-        android:pathData="M67,60 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <!-- Live green GPS pulse dot -->
+        android:pathData="M65,61 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+    <!-- Subtle live green GPS dot -->
     <path
         android:fillColor="#22C55E"
-        android:pathData="M74,28 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+        android:pathData="M54,61 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
 </vector>

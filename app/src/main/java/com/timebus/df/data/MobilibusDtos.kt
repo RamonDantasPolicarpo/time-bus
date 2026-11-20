@@ -58,5 +58,7 @@ data class VehicleDto(
     val vehicleId: String? = null,
     val lat: Double = 0.0,
     val lng: Double = 0.0,
-    val heading: Int = 0
+    val heading: Int = 0,
+    val seq: Int? = null,
+    val startTime: String? = null
 )

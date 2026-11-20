@@ -20,21 +20,41 @@ class TrajetoRepository(
         agoraMs: Long = System.currentTimeMillis()
     ): EstadoTrajeto {
         val timetable = carregarTimetable(trajeto.routeId)
-        val tripDetails = carregarTripDetails(trajeto.tripId)
-
         var erroGps: String? = null
-        val veiculos = try {
+        var tripDetails = carregarTripDetails(trajeto.tripId)
+        var veiculos = try {
             api.getVehicles(trajeto.tripId).map {
                 VeiculoGps(
                     vehicleId = it.vehicleId ?: "",
                     lat = it.lat,
                     lng = it.lng,
-                    heading = it.heading
+                    heading = it.heading,
+                    seq = it.seq
                 )
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             erroGps = "Sem conexão para GPS; exibindo tabela"
             emptyList()
+        }
+
+        // Para paradas de início de viagem (ex.: 0.092 no km 81,4 sul), acompanha o ônibus chegando na viagem anterior
+        if (veiculos.isEmpty() && trajeto.inboundTripId != null && erroGps == null) {
+            val inboundVehicles = runCatching { api.getVehicles(trajeto.inboundTripId) }.getOrNull()
+            if (!inboundVehicles.isNullOrEmpty()) {
+                val inboundDetails = carregarTripDetails(trajeto.inboundTripId)
+                if (inboundDetails != null) {
+                    tripDetails = inboundDetails
+                    veiculos = inboundVehicles.map {
+                        VeiculoGps(
+                            vehicleId = it.vehicleId ?: "",
+                            lat = it.lat,
+                            lng = it.lng,
+                            heading = it.heading,
+                            seq = it.seq
+                        )
+                    }
+                }
+            }
         }
 
         if (timetable == null) {

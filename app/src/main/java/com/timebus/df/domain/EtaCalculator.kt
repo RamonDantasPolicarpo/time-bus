@@ -22,7 +22,8 @@ data class VeiculoGps(
     val vehicleId: String,
     val lat: Double,
     val lng: Double,
-    val heading: Int = 0
+    val heading: Int = 0,
+    val seq: Int? = null
 )
 
 data class ServicoHorario(
@@ -57,9 +58,9 @@ object EtaCalculator {
 
         val combinadasFuturas = if (emTempoReal.isNotEmpty()) {
             val primeiraReal = emTempoReal.first()
-            // Evita duplicar o mesmo ônibus se o horário programado estiver dentro de 8 min da previsão GPS
+            // Mantém apenas horários programados posteriores à previsão GPS (+8 min de margem)
             val restoProgramado = futurasProgramadas.filter {
-                kotlin.math.abs(it.horarioEpochMs - primeiraReal.horarioEpochMs) > 8 * 60_000L
+                it.horarioEpochMs > primeiraReal.horarioEpochMs + 8 * 60_000L
             }
             (emTempoReal + restoProgramado).sortedBy { it.horarioEpochMs }
         } else {
@@ -122,10 +123,12 @@ object EtaCalculator {
         val targetOffset = paradasRota[targetIndex].offsetSeconds
 
         return veiculos.mapNotNull { veiculo ->
-            val nearestIndex = encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
+            val seqIdx = veiculo.seq?.let { it - 1 }?.takeIf { it in 0..targetIndex }
+            val currentIndex = seqIdx
+                ?: encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
                 ?: return@mapNotNull null
 
-            val vehicleOffset = paradasRota[nearestIndex].offsetSeconds
+            val vehicleOffset = paradasRota[currentIndex].offsetSeconds
             val remainingSeconds = (targetOffset - vehicleOffset).coerceAtLeast(60)
             val arrivalMs = agoraMs + remainingSeconds * 1000L
             val localTime = Instant.ofEpochMilli(arrivalMs).atZone(zone).toLocalTime()

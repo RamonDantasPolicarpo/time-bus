@@ -87,4 +87,38 @@ class EtaCalculatorTest {
         assertEquals("v_antes", estado.proximo!!.veiculoId)
         assertEquals("06:43", estado.seguinte?.horarioFormatado)
     }
+
+    @Test
+    fun `onibus atrasado no GPS nao eh ultrapassado por horario de tabela anterior`() {
+        val agoraMs = epochAt(2026, 11, 20, 6, 0)
+        val paradas = listOf(
+            ParadaRota("p1", -15.90, -48.12, offsetSeconds = 0),
+            ParadaRota("p2", -15.85, -48.09, offsetSeconds = 1081), // faltam 900s (15 min -> 06:15)
+            ParadaRota(trajeto.stopId, -15.8001, -48.0589, offsetSeconds = 1981)
+        )
+        val veiculos = listOf(
+            VeiculoGps("v_atrasado", -15.85, -48.09, seq = 2)
+        )
+        val servicos = listOf(
+            ServicoHorario(
+                days = listOf(false, true, true, true, true, true, false),
+                startDate = "2025-01-01",
+                endDate = "2028-12-31",
+                departures = listOf("05:30", "06:00") // 06:03 (tabela antes do GPS 06:15), 06:33
+            )
+        )
+
+        val estado = EtaCalculator.calcular(
+            trajeto = trajeto,
+            servicos = servicos,
+            paradasRota = paradas,
+            veiculos = veiculos,
+            agoraMs = agoraMs
+        )
+
+        assertNotNull(estado.proximo)
+        assertEquals(FonteHorario.TEMPO_REAL, estado.proximo!!.fonte)
+        assertEquals("06:15", estado.proximo!!.horarioFormatado)
+        assertEquals("06:33", estado.seguinte?.horarioFormatado)
+    }
 }

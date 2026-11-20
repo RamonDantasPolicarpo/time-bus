@@ -16,7 +16,8 @@ data class TrajetoMonitorado(
     val tripId: String,
     val directionId: Int,
     val stopId: String,
-    val stopOffsetSeconds: Int
+    val stopOffsetSeconds: Int,
+    val inboundTripId: String? = null
 )
 
 enum class FonteHorario {
@@ -93,7 +94,8 @@ object PresetTrajetos {
             tripId = "3gq7a",
             directionId = 1,
             stopId = "kpiqb",
-            stopOffsetSeconds = 0
+            stopOffsetSeconds = 0,
+            inboundTripId = "3gq79"
         ),
         TrajetoMonitorado(
             id = "3552_taguatinga_shopping",

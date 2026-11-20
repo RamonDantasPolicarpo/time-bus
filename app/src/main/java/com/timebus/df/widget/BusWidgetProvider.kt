@@ -145,12 +145,10 @@ open class BusWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.txt_horario_proximo, horarioLabel)
 
                 val isGps = proximo.fonte == FonteHorario.TEMPO_REAL
-                val fastMode = RotinaPreferences(context).isInHighFrequencyMode(nowMs)
-                val prefix = if (fastMode) "⚡" else "●"
                 val fonteLabel = when {
-                    is1x2 -> prefix
-                    isGps -> "$prefix GPS"
-                    else -> "$prefix Tabela"
+                    is1x2 -> "●"
+                    isGps -> "● GPS"
+                    else -> "● Tabela"
                 }
                 views.setTextViewText(R.id.txt_fonte, fonteLabel)
                 views.setTextColor(

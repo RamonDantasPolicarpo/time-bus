@@ -122,4 +122,37 @@ class EtaCalculatorTest {
         assertEquals("06:03", estado.proximo!!.horarioProgramadoFormatado)
         assertEquals("06:33", estado.seguinte?.horarioFormatado)
     }
+
+    @Test
+    fun `interpola posicao entre paradas e desconta idade do ping GPS`() {
+        val agoraMs = epochAt(2026, 11, 20, 6, 0)
+        // p2 (offset 1381) -> kpj8k (offset 1981): 600s entre elas.
+        // Ônibus exatamente no ponto médio entre p2 e kpj8k + ping de 60s atrás -> ~240s (4 min -> 06:04)
+        val paradas = listOf(
+            ParadaRota("p1", -15.90, -48.12, offsetSeconds = 0),
+            ParadaRota("p2", -15.84, -48.08, offsetSeconds = 1381),
+            ParadaRota(trajeto.stopId, -15.80, -48.06, offsetSeconds = 1981)
+        )
+        val veiculos = listOf(
+            VeiculoGps(
+                vehicleId = "v_meio",
+                lat = -15.82,
+                lng = -48.07,
+                seq = 2,
+                startTime = "05:30",
+                positionTime = "05:59:00"
+            )
+        )
+
+        val estado = EtaCalculator.calcular(
+            trajeto = trajeto,
+            servicos = emptyList(),
+            paradasRota = paradas,
+            veiculos = veiculos,
+            agoraMs = agoraMs
+        )
+
+        assertNotNull(estado.proximo)
+        assertEquals("06:04", estado.proximo!!.horarioFormatado)
+    }
 }

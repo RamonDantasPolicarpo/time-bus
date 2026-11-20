@@ -24,7 +24,8 @@ data class VeiculoGps(
     val lng: Double,
     val heading: Int = 0,
     val seq: Int? = null,
-    val startTime: String? = null
+    val startTime: String? = null,
+    val positionTime: String? = null
 )
 
 data class ServicoHorario(
@@ -130,8 +131,9 @@ object EtaCalculator {
                 ?: encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
                 ?: return@mapNotNull null
 
-            val vehicleOffset = paradasRota[currentIndex].offsetSeconds
-            val remainingSeconds = (targetOffset - vehicleOffset).coerceAtLeast(60)
+            val interpolatedOffset = interpolarOffsetParada(veiculo, paradasRota, currentIndex, targetIndex)
+            val ageSeconds = calcularIdadePingSegundos(veiculo.positionTime, hoje, agoraMs)
+            val remainingSeconds = (targetOffset - interpolatedOffset - ageSeconds).coerceAtLeast(0)
             val arrivalMs = agoraMs + remainingSeconds * 1000L
             val localTime = Instant.ofEpochMilli(arrivalMs).atZone(zone).toLocalTime()
 
@@ -148,6 +150,43 @@ object EtaCalculator {
                 horarioProgramadoFormatado = programadoFormatado
             )
         }.sortedBy { it.horarioEpochMs }
+    }
+
+    private fun interpolarOffsetParada(
+        veiculo: VeiculoGps,
+        paradas: List<ParadaRota>,
+        currentIndex: Int,
+        targetIndex: Int
+    ): Int {
+        val curr = paradas[currentIndex]
+        if (currentIndex >= targetIndex) {
+            val distToTarget = haversineMeters(veiculo.lat, veiculo.lng, curr.lat, curr.lng)
+            return if (distToTarget < 120.0) curr.offsetSeconds else (curr.offsetSeconds - 30).coerceAtLeast(0)
+        }
+        val next = paradas[currentIndex + 1]
+        val segDist = haversineMeters(curr.lat, curr.lng, next.lat, next.lng)
+        if (segDist < 10.0) return curr.offsetSeconds
+
+        val distFromCurr = haversineMeters(curr.lat, curr.lng, veiculo.lat, veiculo.lng)
+        val distToNext = haversineMeters(veiculo.lat, veiculo.lng, next.lat, next.lng)
+        val fraction = (distFromCurr / (distFromCurr + distToNext)).coerceIn(0.0, 1.0)
+        val deltaOffset = (next.offsetSeconds - curr.offsetSeconds).coerceAtLeast(0)
+        return curr.offsetSeconds + (deltaOffset * fraction).roundToInt()
+    }
+
+    private fun calcularIdadePingSegundos(
+        positionTime: String?,
+        hoje: LocalDate,
+        agoraMs: Long
+    ): Int {
+        if (positionTime.isNullOrBlank()) return 0
+        val parts = positionTime.split(":")
+        if (parts.size < 2) return 0
+        val h = parts[0].toIntOrNull() ?: return 0
+        val m = parts[1].toIntOrNull() ?: return 0
+        val s = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        val pingMs = hoje.atTime(LocalTime.of(h % 24, m, s)).atZone(zone).toInstant().toEpochMilli()
+        return ((agoraMs - pingMs) / 1000L).toInt().coerceIn(0, 120)
     }
 
     private fun encontrarParadaMaisProxima(

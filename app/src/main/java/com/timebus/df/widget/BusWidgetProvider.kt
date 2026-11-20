@@ -5,8 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
-import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.LayoutRes
 import androidx.compose.ui.graphics.toArgb
@@ -113,23 +111,13 @@ open class BusWidgetProvider : AppWidgetProvider() {
                 val remainingMin = remainingMs / 60_000L
                 val proxColor = SemanticColors.proximityColorArgb(remainingMin, context)
 
-                if (remainingMin in 0..90) {
-                    views.setViewVisibility(R.id.chronometer_proximo, View.VISIBLE)
-                    views.setViewVisibility(R.id.txt_sem_previsao, View.GONE)
-                    views.setTextColor(R.id.chronometer_proximo, proxColor)
-                    views.setChronometerCountDown(R.id.chronometer_proximo, true)
-                    views.setChronometer(
-                        R.id.chronometer_proximo,
-                        SystemClock.elapsedRealtime() + remainingMs,
-                        null,
-                        true
-                    )
-                } else {
-                    views.setViewVisibility(R.id.chronometer_proximo, View.GONE)
-                    views.setViewVisibility(R.id.txt_sem_previsao, View.VISIBLE)
-                    views.setTextViewText(R.id.txt_sem_previsao, proximo.horarioFormatado)
-                    views.setTextColor(R.id.txt_sem_previsao, palette.textPrimary.toArgb())
+                val mainLabel = when {
+                    remainingMin < 1L -> if (is1x2) "Agora" else "Chegando"
+                    remainingMin <= 90L -> "$remainingMin min"
+                    else -> proximo.horarioFormatado
                 }
+                views.setTextViewText(R.id.txt_minutos, mainLabel)
+                views.setTextColor(R.id.txt_minutos, proxColor)
 
                 val horarioLabel = when {
                     is1x2 -> proximo.horarioFormatado
@@ -151,9 +139,8 @@ open class BusWidgetProvider : AppWidgetProvider() {
                     if (isGps) palette.green.toArgb() else palette.amber.toArgb()
                 )
             } else {
-                views.setViewVisibility(R.id.chronometer_proximo, View.GONE)
-                views.setViewVisibility(R.id.txt_sem_previsao, View.VISIBLE)
-                views.setTextViewText(R.id.txt_sem_previsao, "--:--")
+                views.setTextViewText(R.id.txt_minutos, "--")
+                views.setTextColor(R.id.txt_minutos, primaryInt)
                 views.setTextViewText(R.id.txt_horario_proximo, if (is1x2) "--:--" else "Sem viagens")
                 views.setTextViewText(R.id.txt_fonte, if (is1x2) "●" else "● Offline")
                 views.setTextColor(R.id.txt_fonte, palette.red.toArgb())

@@ -86,25 +86,15 @@
         android:gravity="bottom"
         android:orientation="horizontal">
 
-        <Chronometer
-            android:id="@+id/chronometer_proximo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-black"
-            android:fontFeatureSettings="tnum"
-            android:textColor="#22C55E"
-            android:textSize="32sp" />
-
         <TextView
-            android:id="@+id/txt_sem_previsao"
+            android:id="@+id/txt_minutos"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-black"
             android:fontFeatureSettings="tnum"
-            android:text="--:--"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="30sp"
-            android:visibility="gone" />
+            android:text="-- min"
+            android:textColor="#22C55E"
+            android:textSize="30sp" />
 
         <TextView
             android:id="@+id/txt_horario_proximo"

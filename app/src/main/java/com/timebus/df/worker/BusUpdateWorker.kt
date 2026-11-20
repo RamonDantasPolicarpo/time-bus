@@ -52,7 +52,13 @@ class BusUpdateWorker(
             BusWidgetProvider.renderWidget(context, manager, widgetId, estado)
         }
 
-        if (widgetIds.isNotEmpty() && prefs.isInHighFrequencyMode()) {
+        val nowMs = System.currentTimeMillis()
+        val hasApproachingBus = estados.values.any { estado ->
+            val prox = estado.proximo ?: return@any false
+            (prox.horarioEpochMs - nowMs) in 0L..(15 * 60_000L)
+        }
+
+        if (widgetIds.isNotEmpty() && (prefs.isInHighFrequencyMode() || hasApproachingBus)) {
             scheduleHighFrequencyAlarm(context)
         }
 

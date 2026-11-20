@@ -31,3 +31,7 @@ _Avoid_: Tabela, horário fixo, grade
 **Janela de Rotina**:
 Faixa de horário e dias configurada pelo usuário para que um Trajeto Monitorado seja atualizado em alta frequência automaticamente.
 _Avoid_: Alarme, agendamento, polling
+
+**Modo Rápido**:
+Estado temporário ativado por um toque no widget (ou por uma Janela de Rotina) que reduz o intervalo de atualização para acompanhamento quase em tempo real até a chegada do ônibus.
+_Avoid_: Boost, turbo, polling rápido

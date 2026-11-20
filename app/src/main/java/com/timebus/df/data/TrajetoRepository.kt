@@ -1,0 +1,101 @@
+package com.timebus.df.data
+
+import android.content.Context
+import com.timebus.df.domain.EstadoTrajeto
+import com.timebus.df.domain.EtaCalculator
+import com.timebus.df.domain.ParadaRota
+import com.timebus.df.domain.ServicoHorario
+import com.timebus.df.domain.TrajetoMonitorado
+import com.timebus.df.domain.VeiculoGps
+
+class TrajetoRepository(
+    context: Context,
+    private val api: MobilibusApiClient = MobilibusApiClient(),
+    private val cache: TrajetoCache = TrajetoCache(context)
+) {
+    fun getCachedSnapshot(trajetoId: String): EstadoTrajeto? = cache.getSnapshot(trajetoId)
+
+    suspend fun atualizarTrajeto(
+        trajeto: TrajetoMonitorado,
+        agoraMs: Long = System.currentTimeMillis()
+    ): EstadoTrajeto {
+        val timetable = carregarTimetable(trajeto.routeId)
+        val tripDetails = carregarTripDetails(trajeto.tripId)
+
+        var erroGps: String? = null
+        val veiculos = try {
+            api.getVehicles(trajeto.tripId).map {
+                VeiculoGps(
+                    vehicleId = it.vehicleId ?: "",
+                    lat = it.lat,
+                    lng = it.lng,
+                    heading = it.heading
+                )
+            }
+        } catch (e: Exception) {
+            erroGps = "Sem conexão para GPS; exibindo tabela"
+            emptyList()
+        }
+
+        if (timetable == null) {
+            val snapshot = cache.getSnapshot(trajeto.id)
+            return snapshot?.copy(erro = "Sem internet e sem tabela em cache")
+                ?: EstadoTrajeto(
+                    trajeto = trajeto,
+                    atualizadoEmMs = agoraMs,
+                    erro = "Sem internet para carregar horários"
+                )
+        }
+
+        val servicos = timetable.timetable.directions
+            .firstOrNull { it.directionId == trajeto.directionId }
+            ?.services
+            ?.map {
+                ServicoHorario(
+                    days = it.days,
+                    startDate = it.start,
+                    endDate = it.end,
+                    departures = it.departures.map { d -> d.dep }
+                )
+            }
+            ?: emptyList()
+
+        val paradas = tripDetails?.stops?.map {
+            ParadaRota(
+                stopId = it.stopId,
+                lat = it.lat,
+                lng = it.lng,
+                offsetSeconds = it.offsetSeconds
+            )
+        } ?: emptyList()
+
+        val estado = EtaCalculator.calcular(
+            trajeto = trajeto,
+            servicos = servicos,
+            paradasRota = paradas,
+            veiculos = veiculos,
+            agoraMs = agoraMs
+        ).copy(erro = erroGps)
+
+        cache.saveSnapshot(trajeto.id, estado)
+        return estado
+    }
+
+    private suspend fun carregarTimetable(routeId: String): TimetableResponseDto? {
+        cache.getTimetable(routeId)?.let { return it }
+        return try {
+            api.getTimetable(routeId).also { cache.saveTimetable(routeId, it) }
+        } catch (_: Exception) {
+            cache.getTimetable(routeId, allowExpired = true)
+        }
+    }
+
+    private suspend fun carregarTripDetails(tripId: String): TripDetailsResponseDto? {
+        cache.getTripDetails(tripId)?.let { return it }
+        return try {
+            api.getTripDetails(tripId).also { cache.saveTripDetails(tripId, it) }
+        } catch (_: Exception) {
+            cache.getTripDetails(tripId, allowExpired = true)
+        }
+    }
+}

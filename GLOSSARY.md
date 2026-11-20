@@ -16,6 +16,10 @@ _Avoid_: Direção, mão, lado
 Ponto físico de embarque ou desembarque identificado por código/nome na rede da SEMOB (ex.: Hélio Prates — Centro de Treinamento de Polícia).
 _Avoid_: Ponto, estação, local
 
+**Apelido de Parada**:
+Nome curto ou popular definido pelo usuário para substituir ou complementar o nome oficial da SEMOB em uma Parada.
+_Avoid_: Nome customizado, label, tag
+
 **Trajeto Monitorado**:
 Combinação específica de Linha, Sentido e Parada acompanhada por um widget ou exibida no app.
 _Avoid_: Favorito, rota, card, configuração

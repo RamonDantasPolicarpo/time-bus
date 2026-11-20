@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/txt_linha"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@color/widget_badge_bg"
+            android:fontFamily="sans-serif-black"
+            android:paddingLeft="6dp"
+            android:paddingTop="1dp"
+            android:paddingRight="6dp"
+            android:paddingBottom="1dp"
+            android:text="0.053"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txt_fonte"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-bold"
+            android:maxLines="1"
+            android:text="● GPS"
+            android:textColor="#22C55E"
+            android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/btn_refresh"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="4dp"
+            android:text="↻"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/txt_parada"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="Hélio Prates"
+        android:textColor="@color/widget_text_secondary"
+        android:textSize="11sp" />
+
+    <Chronometer
+        android:id="@+id/chronometer_proximo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:fontFamily="sans-serif-black"
+        android:fontFeatureSettings="tnum"
+        android:textColor="#22C55E"
+        android:textSize="26sp" />
+
+    <TextView
+        android:id="@+id/txt_sem_previsao"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:fontFamily="sans-serif-black"
+        android:fontFeatureSettings="tnum"
+        android:text="--:--"
+        android:textColor="@color/widget_text_primary"
+        android:textSize="24sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/txt_horario_proximo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-bold"
+        android:fontFeatureSettings="tnum"
+        android:maxLines="1"
+        android:text="às --:--"
+        android:textColor="@color/widget_text_primary"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/txt_seguinte"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:fontFeatureSettings="tnum"
+        android:maxLines="1"
+        android:text="Seg: --:--"
+        android:textColor="@color/widget_text_muted"
+        android:textSize="10sp" />
+
+</LinearLayout>

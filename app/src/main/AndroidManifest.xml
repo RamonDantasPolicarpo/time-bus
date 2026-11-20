@@ -30,7 +30,8 @@
 
         <receiver
             android:name=".widget.BusWidgetProvider"
-            android:exported="true">
+            android:exported="true"
+            android:label="@string/widget_4x2_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.timebus.df.ACTION_MANUAL_REFRESH" />
@@ -39,6 +40,34 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/bus_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BusWidget2x2Provider"
+            android:exported="true"
+            android:label="@string/widget_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.timebus.df.ACTION_MANUAL_REFRESH" />
+                <action android:name="com.timebus.df.ACTION_ALARM_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bus_widget_2x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BusWidget1x2Provider"
+            android:exported="true"
+            android:label="@string/widget_1x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.timebus.df.ACTION_MANUAL_REFRESH" />
+                <action android:name="com.timebus.df.ACTION_ALARM_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bus_widget_1x2_info" />
         </receiver>
     </application>
 

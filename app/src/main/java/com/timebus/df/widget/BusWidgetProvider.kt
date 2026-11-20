@@ -5,10 +5,11 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.LayoutRes
+import androidx.compose.ui.graphics.toArgb
 import com.timebus.df.R
 import com.timebus.df.data.RotinaPreferences
 import com.timebus.df.data.TrajetoCache
@@ -16,12 +17,13 @@ import com.timebus.df.domain.EstadoTrajeto
 import com.timebus.df.domain.FonteHorario
 import com.timebus.df.domain.PresetTrajetos
 import com.timebus.df.ui.MainActivity
+import com.timebus.df.ui.SemanticColors
 import com.timebus.df.worker.BusUpdateWorker
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-class BusWidgetProvider : AppWidgetProvider() {
+open class BusWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
         context: Context,
@@ -73,7 +75,13 @@ class BusWidgetProvider : AppWidgetProvider() {
             widgetId: Int,
             estado: EstadoTrajeto
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_bus)
+            val providerClass = manager.getAppWidgetInfo(widgetId)?.provider?.className
+            val layoutId = layoutForProvider(providerClass)
+            val is1x2 = layoutId == R.layout.widget_bus_1x2
+            val isDark = SemanticColors.isSystemDark(context)
+            val palette = SemanticColors.palette(isDark)
+
+            val views = RemoteViews(context.packageName, layoutId)
             val nowMs = System.currentTimeMillis()
             val proximo = estado.proximo
 
@@ -84,10 +92,12 @@ class BusWidgetProvider : AppWidgetProvider() {
             if (proximo != null) {
                 val remainingMs = (proximo.horarioEpochMs - nowMs).coerceAtLeast(0L)
                 val remainingMin = remainingMs / 60_000L
+                val proxColor = SemanticColors.proximityColorArgb(remainingMin, context)
 
                 if (remainingMin in 0..90) {
                     views.setViewVisibility(R.id.chronometer_proximo, View.VISIBLE)
                     views.setViewVisibility(R.id.txt_sem_previsao, View.GONE)
+                    views.setTextColor(R.id.chronometer_proximo, proxColor)
                     views.setChronometerCountDown(R.id.chronometer_proximo, true)
                     views.setChronometer(
                         R.id.chronometer_proximo,
@@ -99,45 +109,54 @@ class BusWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.chronometer_proximo, View.GONE)
                     views.setViewVisibility(R.id.txt_sem_previsao, View.VISIBLE)
                     views.setTextViewText(R.id.txt_sem_previsao, proximo.horarioFormatado)
+                    views.setTextColor(R.id.txt_sem_previsao, palette.textPrimary.toArgb())
                 }
 
-                views.setTextViewText(R.id.txt_horario_proximo, "às ${proximo.horarioFormatado}")
+                views.setTextViewText(
+                    R.id.txt_horario_proximo,
+                    if (is1x2) proximo.horarioFormatado else "às ${proximo.horarioFormatado}"
+                )
 
                 val isGps = proximo.fonte == FonteHorario.TEMPO_REAL
-                views.setTextViewText(R.id.txt_fonte, if (isGps) "GPS" else "Tabela")
+                val fonteLabel = when {
+                    is1x2 -> "●"
+                    isGps -> "● GPS"
+                    else -> "● Tabela"
+                }
+                views.setTextViewText(R.id.txt_fonte, fonteLabel)
                 views.setTextColor(
                     R.id.txt_fonte,
-                    if (isGps) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24")
+                    if (isGps) palette.green.toArgb() else palette.amber.toArgb()
                 )
             } else {
                 views.setViewVisibility(R.id.chronometer_proximo, View.GONE)
                 views.setViewVisibility(R.id.txt_sem_previsao, View.VISIBLE)
                 views.setTextViewText(R.id.txt_sem_previsao, "--:--")
-                views.setTextViewText(R.id.txt_horario_proximo, "Sem viagens hoje")
-                views.setTextViewText(R.id.txt_fonte, "Offline")
-                views.setTextColor(R.id.txt_fonte, Color.parseColor("#94A3B8"))
+                views.setTextViewText(R.id.txt_horario_proximo, if (is1x2) "--:--" else "Sem viagens")
+                views.setTextViewText(R.id.txt_fonte, if (is1x2) "●" else "● Offline")
+                views.setTextColor(R.id.txt_fonte, palette.red.toArgb())
             }
 
             val seguinte = estado.seguinte
             if (seguinte != null) {
                 val segMin = ((seguinte.horarioEpochMs - nowMs) / 60_000L).coerceAtLeast(0L)
-                views.setTextViewText(
-                    R.id.txt_seguinte,
+                val segLabel = if (is1x2 || layoutId == R.layout.widget_bus_2x2) {
+                    "Seg: ${seguinte.horarioFormatado}"
+                } else {
                     "Seguinte: ${seguinte.horarioFormatado} (${segMin} min)"
-                )
+                }
+                views.setTextViewText(R.id.txt_seguinte, segLabel)
             } else {
-                views.setTextViewText(R.id.txt_seguinte, "Sem próximo horário hoje")
+                views.setTextViewText(R.id.txt_seguinte, if (is1x2) "Seg: --:--" else "Sem próximo hoje")
             }
 
             val updatedLabel = if (estado.atualizadoEmMs > 0L) {
-                val t = Instant.ofEpochMilli(estado.atualizadoEmMs).atZone(zone).format(timeFmt)
-                "Atualizado $t"
+                Instant.ofEpochMilli(estado.atualizadoEmMs).atZone(zone).format(timeFmt)
             } else {
-                "Toque ↻ para atualizar"
+                "--:--"
             }
             views.setTextViewText(R.id.txt_atualizado, updatedLabel)
 
-            // Botão atualizar
             val refreshIntent = Intent(context, BusWidgetProvider::class.java).apply {
                 action = ACTION_MANUAL_REFRESH
             }
@@ -147,22 +166,37 @@ class BusWidgetProvider : AppWidgetProvider() {
                 refreshIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPending)
 
-            // Toque no widget abre o app focado no trajeto
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                putExtra(EXTRA_TRAJETO_ID, estado.trajeto.id)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (is1x2) {
+                // No 1x2 sem botão ↻, tocar no card dispara atualização imediata
+                views.setOnClickPendingIntent(R.id.widget_root, refreshPending)
+            } else {
+                views.setOnClickPendingIntent(R.id.btn_refresh, refreshPending)
+                val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                    putExtra(EXTRA_TRAJETO_ID, estado.trajeto.id)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val openPending = PendingIntent.getActivity(
+                    context,
+                    widgetId + 1000,
+                    openAppIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, openPending)
             }
-            val openPending = PendingIntent.getActivity(
-                context,
-                widgetId + 1000,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, openPending)
 
             manager.updateAppWidget(widgetId, views)
         }
+
+        @LayoutRes
+        private fun layoutForProvider(className: String?): Int = when (className) {
+            BusWidget2x2Provider::class.java.name -> R.layout.widget_bus_2x2
+            BusWidget1x2Provider::class.java.name -> R.layout.widget_bus_1x2
+            else -> R.layout.widget_bus
+        }
     }
 }
+
+class BusWidget2x2Provider : BusWidgetProvider()
+
+class BusWidget1x2Provider : BusWidgetProvider()

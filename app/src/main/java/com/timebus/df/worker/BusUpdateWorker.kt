@@ -18,6 +18,8 @@ import androidx.work.WorkerParameters
 import com.timebus.df.data.RotinaPreferences
 import com.timebus.df.data.TrajetoRepository
 import com.timebus.df.domain.PresetTrajetos
+import com.timebus.df.widget.BusWidget1x2Provider
+import com.timebus.df.widget.BusWidget2x2Provider
 import com.timebus.df.widget.BusWidgetProvider
 import java.util.concurrent.TimeUnit
 
@@ -31,7 +33,13 @@ class BusUpdateWorker(
         val prefs = RotinaPreferences(context)
         val repo = TrajetoRepository(context)
         val manager = AppWidgetManager.getInstance(context)
-        val widgetIds = manager.getAppWidgetIds(ComponentName(context, BusWidgetProvider::class.java))
+        val widgetIds = listOf(
+            BusWidgetProvider::class.java,
+            BusWidget2x2Provider::class.java,
+            BusWidget1x2Provider::class.java
+        ).flatMap { clazz ->
+            manager.getAppWidgetIds(ComponentName(context, clazz)).toList()
+        }
 
         val trajetoIds = widgetIds.map { prefs.getWidgetTrajetoId(it) }.distinct()
         val estados = trajetoIds.associateWith { id ->

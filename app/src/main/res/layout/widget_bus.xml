@@ -4,8 +4,12 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingLeft="14dp"
+    android:paddingTop="10dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,15 +21,15 @@
             android:id="@+id/txt_linha"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="#1E293B"
-            android:paddingLeft="8dp"
+            android:background="@color/widget_badge_bg"
+            android:fontFamily="sans-serif-black"
+            android:paddingLeft="7dp"
             android:paddingTop="2dp"
-            android:paddingRight="8dp"
+            android:paddingRight="7dp"
             android:paddingBottom="2dp"
             android:text="0.053"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/txt_parada"
@@ -34,30 +38,31 @@
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="Hélio Prates • CFAP"
-            android:textColor="#E2E8F0"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/txt_fonte"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:text="Tabela"
-            android:textColor="#FBBF24"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:fontFamily="sans-serif-bold"
+            android:text="● Tabela"
+            android:textColor="#F59E0B"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btn_refresh"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:padding="4dp"
+            android:paddingLeft="4dp"
+            android:paddingRight="2dp"
             android:text="↻"
-            android:textColor="#94A3B8"
+            android:textColor="@color/widget_text_secondary"
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -70,41 +75,50 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Samambaia Sul"
-        android:textColor="#94A3B8"
+        android:textColor="@color/widget_text_secondary"
         android:textSize="11sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center_vertical"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:gravity="bottom"
         android:orientation="horizontal">
 
         <Chronometer
             android:id="@+id/chronometer_proximo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
-            android:textStyle="bold" />
+            android:fontFamily="sans-serif-black"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#22C55E"
+            android:textSize="32sp" />
 
         <TextView
             android:id="@+id/txt_sem_previsao"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-black"
+            android:fontFeatureSettings="tnum"
             android:text="--:--"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
-            android:textStyle="bold"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="30sp"
             android:visibility="gone" />
 
         <TextView
             android:id="@+id/txt_horario_proximo"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-bold"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:paddingBottom="3dp"
             android:text="às --:--"
-            android:textColor="#CBD5E1"
+            android:textColor="@color/widget_text_secondary"
             android:textSize="14sp" />
     </LinearLayout>
 
@@ -120,17 +134,20 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:text="Seguinte: --:--"
-            android:textColor="#94A3B8"
+            android:textColor="@color/widget_text_secondary"
             android:textSize="11sp" />
 
         <TextView
             android:id="@+id/txt_atualizado"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Atualizado --:--"
-            android:textColor="#64748B"
+            android:layout_marginStart="8dp"
+            android:fontFeatureSettings="tnum"
+            android:text="--:--"
+            android:textColor="@color/widget_text_muted"
             android:textSize="10sp" />
     </LinearLayout>
 

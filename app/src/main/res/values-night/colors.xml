@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_fill">#F51E2025</color>
+    <color name="widget_bg_stroke">#FF32363F</color>
+    <color name="widget_badge_bg">#FF272A30</color>
+    <color name="widget_text_primary">#FFF4F4F5</color>
+    <color name="widget_text_secondary">#FFA1A1AA</color>
+    <color name="widget_text_muted">#FF71717A</color>
+</resources>

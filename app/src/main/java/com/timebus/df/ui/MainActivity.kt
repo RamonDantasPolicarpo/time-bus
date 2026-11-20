@@ -131,20 +131,21 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     Scaffold(
         containerColor = colors.bg,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.bg,
-                    titleContentColor = colors.textPrimary
-                ),
-                title = {
-                    Text(
-                        text = "Time Bus",
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 20.sp
-                    )
-                },
-                actions = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Time Bus",
+                    color = colors.textPrimary,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 20.sp
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showRotinaDialog = true }) {
                         Text("Rotinas", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
                     }
@@ -152,14 +153,14 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                         Text("Atualizar", color = colors.green, fontWeight = FontWeight.Bold)
                     }
                 }
-            )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (carregando) {
                 LinearProgressIndicator(

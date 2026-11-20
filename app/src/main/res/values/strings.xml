@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Time Bus DF</string>
+    <string name="app_name">Time Bus</string>
     <string name="widget_4x2_label">Time Bus (4×2 Completo)</string>
     <string name="widget_2x2_label">Time Bus (2×2 Compacto)</string>
     <string name="widget_1x2_label">Time Bus (1×2 Barra)</string>

@@ -85,6 +85,25 @@ open class BusWidgetProvider : AppWidgetProvider() {
             val nowMs = System.currentTimeMillis()
             val proximo = estado.proximo
 
+            // Aplica fundo e cores de texto explicitamente para garantir contraste no claro/escuro
+            views.setInt(
+                R.id.widget_root,
+                "setBackgroundResource",
+                if (isDark) R.drawable.widget_bg_dark else R.drawable.widget_bg_light
+            )
+            val primaryInt = palette.textPrimary.toArgb()
+            val secondaryInt = palette.textSecondary.toArgb()
+            val mutedInt = palette.textMuted.toArgb()
+
+            views.setTextColor(R.id.txt_linha, primaryInt)
+            views.setInt(R.id.txt_linha, "setBackgroundColor", palette.surfaceVariant.toArgb())
+            views.setTextColor(R.id.txt_parada, primaryInt)
+            views.setTextColor(R.id.txt_sentido, secondaryInt)
+            views.setTextColor(R.id.txt_horario_proximo, secondaryInt)
+            views.setTextColor(R.id.txt_seguinte, secondaryInt)
+            views.setTextColor(R.id.txt_atualizado, mutedInt)
+            views.setTextColor(R.id.btn_refresh, secondaryInt)
+
             views.setTextViewText(R.id.txt_linha, estado.trajeto.linha)
             views.setTextViewText(R.id.txt_parada, estado.trajeto.paradaCurta)
             views.setTextViewText(R.id.txt_sentido, estado.trajeto.sentido)

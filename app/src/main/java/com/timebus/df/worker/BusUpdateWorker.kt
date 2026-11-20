@@ -54,7 +54,7 @@ class BusUpdateWorker(
     companion object {
         private const val PERIODIC_WORK_NAME = "timebus_periodic_refresh"
         private const val IMMEDIATE_WORK_NAME = "timebus_immediate_refresh"
-        private const val HIGH_FREQ_INTERVAL_MS = 2 * 60 * 1000L
+        private const val HIGH_FREQ_INTERVAL_MS = 60 * 1000L
 
         fun ensurePeriodicScheduled(context: Context) {
             val constraints = Constraints.Builder()

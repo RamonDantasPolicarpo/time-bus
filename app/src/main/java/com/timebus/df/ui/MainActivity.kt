@@ -382,7 +382,7 @@ private fun RotinaDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Atualiza a cada 2 min automaticamente nos horários abaixo (Seg–Sex):",
+                    text = "Atualiza a cada 60s automaticamente nos horários abaixo (Seg–Sex):",
                     style = MaterialTheme.typography.bodySmall
                 )
                 rotinas.forEach { r ->

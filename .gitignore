@@ -12,3 +12,6 @@
 *.aab
 *.keystore
 *.jks
+.agents/
+.claude/
+skills-lock.json

@@ -89,7 +89,7 @@ object EtaCalculator {
         val proximo = combinadasFuturas.getOrNull(0)
         val progresso = proximo?.takeIf { it.fonte == FonteHorario.TEMPO_REAL }?.let { prox ->
             val veiculo = veiculos.firstOrNull { it.vehicleId == prox.veiculoId }
-            if (veiculo != null) construirProgressoRota(trajeto, paradasRota, veiculo) else null
+            if (veiculo != null) construirProgressoTrajeto(trajeto, paradasRota, veiculo) else null
         }
 
         return EstadoTrajeto(
@@ -144,39 +144,36 @@ object EtaCalculator {
 
     private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()
 
-    private fun construirProgressoRota(
+    private fun construirProgressoTrajeto(
         trajeto: TrajetoMonitorado,
-        paradasRota: List<ParadaRota>,
+        paradasTrajeto: List<ParadaRota>,
         veiculo: VeiculoGps
-    ): ProgressoRota? {
-        val targetIndex = paradasRota.indexOfFirst { it.stopId == trajeto.stopId }
+    ): ProgressoTrajeto? {
+        val targetIndex = paradasTrajeto.indexOfFirst { it.stopId == trajeto.stopId }
         if (targetIndex == -1) return null
-        val seqIdx = veiculo.seq?.let { it - 1 }?.takeIf { it in 0..targetIndex }
-        val currentIndex = seqIdx
-            ?: encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
-            ?: return null
+        val currentIndex = resolverIndiceParada(veiculo, paradasTrajeto, targetIndex) ?: return null
 
         var distMeters = 0.0
         if (currentIndex < targetIndex) {
             distMeters += haversineMeters(
                 veiculo.lat,
                 veiculo.lng,
-                paradasRota[currentIndex + 1].lat,
-                paradasRota[currentIndex + 1].lng
+                paradasTrajeto[currentIndex + 1].lat,
+                paradasTrajeto[currentIndex + 1].lng
             )
             for (i in (currentIndex + 1) until targetIndex) {
                 distMeters += haversineMeters(
-                    paradasRota[i].lat,
-                    paradasRota[i].lng,
-                    paradasRota[i + 1].lat,
-                    paradasRota[i + 1].lng
+                    paradasTrajeto[i].lat,
+                    paradasTrajeto[i].lng,
+                    paradasTrajeto[i + 1].lat,
+                    paradasTrajeto[i + 1].lng
                 )
             }
         }
 
         val startTimeline = (currentIndex - 1).coerceAtLeast(0)
         val timeline = (startTimeline..targetIndex).map { idx ->
-            val p = paradasRota[idx]
+            val p = paradasTrajeto[idx]
             ParadaTimeline(
                 stopId = p.stopId,
                 nome = p.name.ifBlank { "Parada ${idx + 1}" },
@@ -190,17 +187,22 @@ object EtaCalculator {
             (currentIndex.toFloat() / targetIndex.toFloat()).coerceIn(0.05f, 1f)
         } else 1f
 
-        val atrasoMin = veiculo.delay?.takeIf { kotlin.math.abs(it) >= 120 }?.let { it / 60 }
-
-        return ProgressoRota(
-            veiculoId = veiculo.vehicleId,
-            paradaAtualNome = paradasRota[currentIndex].name.ifBlank { "Parada ${currentIndex + 1}" },
+        return ProgressoTrajeto(
+            paradaAtualNome = paradasTrajeto[currentIndex].name.ifBlank { "Parada ${currentIndex + 1}" },
             paradasRestantes = (targetIndex - currentIndex).coerceAtLeast(0),
             distanciaRestanteKm = ((distMeters * 1.08) / 100.0).roundToInt() / 10.0,
             progressoFracao = fracao,
-            atrasoMinutos = atrasoMin,
             timeline = timeline
         )
+    }
+
+    private fun resolverIndiceParada(
+        veiculo: VeiculoGps,
+        paradas: List<ParadaRota>,
+        targetIndex: Int
+    ): Int? {
+        val seqIdx = veiculo.seq?.let { it - 1 }?.takeIf { it in 0..targetIndex }
+        return seqIdx ?: encontrarParadaMaisProxima(veiculo, paradas, maxIndex = targetIndex)
     }
 
     internal fun calcularHorariosProgramados(
@@ -248,9 +250,7 @@ object EtaCalculator {
         val targetOffset = paradasRota[targetIndex].offsetSeconds
 
         return veiculos.mapNotNull { veiculo ->
-            val seqIdx = veiculo.seq?.let { it - 1 }?.takeIf { it in 0..targetIndex }
-            val currentIndex = seqIdx
-                ?: encontrarParadaMaisProxima(veiculo, paradasRota, maxIndex = targetIndex)
+            val currentIndex = resolverIndiceParada(veiculo, paradasRota, targetIndex)
                 ?: return@mapNotNull null
 
             val interpolatedOffset = interpolarOffsetParada(veiculo, paradasRota, currentIndex, targetIndex)
@@ -374,10 +374,14 @@ object EtaCalculator {
         if (positionTime.isNullOrBlank()) return 0
         val parts = positionTime.split(":")
         if (parts.size < 2) return 0
-        val h = parts[0].toIntOrNull() ?: return 0
-        val m = parts[1].toIntOrNull() ?: return 0
-        val s = parts.getOrNull(2)?.toIntOrNull() ?: 0
-        val pingMs = hoje.atTime(LocalTime.of(h % 24, m, s)).atZone(zone).toInstant().toEpochMilli()
+        val h = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return 0
+        val m = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return 0
+        val s = (parts.getOrNull(2)?.toIntOrNull() ?: 0).coerceIn(0, 59)
+        var pingMs = hoje.atTime(LocalTime.of(h, m, s)).atZone(zone).toInstant().toEpochMilli()
+        // Se ping foi às 23:59 e agora é 00:01, ajusta para o dia anterior
+        if (pingMs > agoraMs + 12 * 3600_000L) {
+            pingMs -= 24 * 3600_000L
+        }
         return ((agoraMs - pingMs) / 1000L).toInt().coerceIn(0, 120)
     }
 

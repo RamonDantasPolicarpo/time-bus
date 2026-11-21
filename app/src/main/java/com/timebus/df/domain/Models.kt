@@ -34,7 +34,12 @@ data class ChegadaOnibus(
     val passou: Boolean = false,
     val horarioProgramadoFormatado: String? = null,
     val atrasoMinutos: Int? = null
-)
+) {
+    fun minutosRestantes(nowMs: Long = System.currentTimeMillis()): Long {
+        val remMs = (horarioEpochMs - nowMs).coerceAtLeast(0L)
+        return if (remMs < 30_000L) 0L else (remMs + 30_000L) / 60_000L
+    }
+}
 
 @Serializable
 data class ParadaTimeline(
@@ -46,13 +51,11 @@ data class ParadaTimeline(
 )
 
 @Serializable
-data class ProgressoRota(
-    val veiculoId: String,
+data class ProgressoTrajeto(
     val paradaAtualNome: String,
     val paradasRestantes: Int,
     val distanciaRestanteKm: Double,
     val progressoFracao: Float,
-    val atrasoMinutos: Int? = null,
     val timeline: List<ParadaTimeline> = emptyList()
 )
 
@@ -64,7 +67,7 @@ data class EstadoTrajeto(
     val todasHoje: List<ChegadaOnibus> = emptyList(),
     val veiculosTempoReal: List<ChegadaOnibus> = emptyList(),
     val gradeProgramada: List<ChegadaOnibus> = emptyList(),
-    val progresso: ProgressoRota? = null,
+    val progresso: ProgressoTrajeto? = null,
     val atualizadoEmMs: Long = 0L,
     val erro: String? = null
 )

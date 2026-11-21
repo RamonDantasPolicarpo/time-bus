@@ -2,6 +2,9 @@ package com.timebus.df.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+internal val AppJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
 data class TimetableResponseDto(

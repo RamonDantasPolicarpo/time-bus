@@ -42,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +71,7 @@ import com.timebus.df.domain.EstadoTrajeto
 import com.timebus.df.domain.FonteHorario
 import com.timebus.df.domain.JanelaRotina
 import com.timebus.df.domain.PresetTrajetos
-import com.timebus.df.domain.ProgressoRota
+import com.timebus.df.domain.ProgressoTrajeto
 import com.timebus.df.domain.TrajetoMonitorado
 import com.timebus.df.widget.BusWidgetProvider
 import com.timebus.df.worker.BusUpdateWorker
@@ -109,12 +113,23 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
         mutableStateOf(!powerManager.isIgnoringBatteryOptimizations(context.packageName))
     }
 
-    fun recarregar(trajeto: TrajetoMonitorado, boost: Boolean = false) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryOptimized = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun recarregar(trajeto: TrajetoMonitorado, modoRapido: Boolean = false) {
         scope.launch {
             carregando = true
             estado = repo.getCachedSnapshot(trajeto.id) ?: EstadoTrajeto(trajeto)
-            if (boost) {
-                prefs.activateBoost()
+            if (modoRapido) {
+                prefs.ativarModoRapido()
                 BusUpdateWorker.enqueueImmediate(context)
             }
             estado = repo.atualizarTrajeto(trajeto)
@@ -150,7 +165,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     TextButton(onClick = { showRotinaDialog = true }) {
                         Text("Rotinas", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
                     }
-                    TextButton(onClick = { recarregar(selected, boost = true) }) {
+                    TextButton(onClick = { recarregar(selected, modoRapido = true) }) {
                         Text("Atualizar", color = colors.green, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -279,7 +294,10 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                         )
                     }
-                    items(estado.veiculosTempoReal) { chegada ->
+                    items(
+                        items = estado.veiculosTempoReal,
+                        key = { "gps_${it.veiculoId}_${it.horarioEpochMs}" }
+                    ) { chegada ->
                         ArrivalRow(
                             chegada = chegada,
                             isProximo = chegada == estado.proximo,
@@ -324,7 +342,10 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     }
 
                     if (showPast) {
-                        items(passadas) { chegada ->
+                        items(
+                            items = passadas,
+                            key = { "past_${it.horarioEpochMs}_${it.horarioFormatado}" }
+                        ) { chegada ->
                             ArrivalRow(
                                 chegada = chegada,
                                 isProximo = false,
@@ -334,7 +355,10 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     }
                 }
 
-                items(futurasTabela) { chegada ->
+                items(
+                    items = futurasTabela,
+                    key = { "tab_${it.horarioEpochMs}_${it.horarioFormatado}" }
+                ) { chegada ->
                     ArrivalRow(
                         chegada = chegada,
                         isProximo = estado.veiculosTempoReal.isEmpty() && chegada == estado.proximo,
@@ -419,8 +443,7 @@ private fun HeroCard(
             )
 
             if (proximo != null) {
-                val remMs = (proximo.horarioEpochMs - nowMs).coerceAtLeast(0L)
-                val min = if (remMs < 30_000L) 0L else (remMs + 30_000L) / 60_000L
+                val min = proximo.minutosRestantes(nowMs)
                 val accent = SemanticColors.proximityColor(min, colors.isDark)
 
                 Row(
@@ -485,8 +508,7 @@ private fun HeroCard(
             }
 
             estado.seguinte?.let { seg ->
-                val segRemMs = (seg.horarioEpochMs - nowMs).coerceAtLeast(0L)
-                val segMin = (segRemMs + 30_000L) / 60_000L
+                val segMin = seg.minutosRestantes(nowMs)
                 val segFonte = if (seg.fonte == FonteHorario.TEMPO_REAL) "GPS" else "Tabela"
                 Text(
                     text = "Seguinte: ${seg.horarioFormatado} (em $segMin min • $segFonte)",
@@ -501,7 +523,7 @@ private fun HeroCard(
 
 @Composable
 private fun RouteProgressSection(
-    progresso: ProgressoRota,
+    progresso: ProgressoTrajeto,
     colors: TimeBusColors,
     expanded: Boolean,
     onToggle: () -> Unit
@@ -637,8 +659,7 @@ private fun ArrivalRow(
     colors: TimeBusColors
 ) {
     val nowMs = System.currentTimeMillis()
-    val remMs = (chegada.horarioEpochMs - nowMs).coerceAtLeast(0L)
-    val min = if (remMs < 30_000L) 0L else (remMs + 30_000L) / 60_000L
+    val min = chegada.minutosRestantes(nowMs)
     val accent = if (isProximo) SemanticColors.proximityColor(min, colors.isDark) else colors.textPrimary
 
     Card(

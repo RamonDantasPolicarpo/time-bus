@@ -23,6 +23,9 @@ import com.timebus.df.widget.BusWidget1x2Provider
 import com.timebus.df.widget.BusWidget2x2Provider
 import com.timebus.df.widget.BusWidgetProvider
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 class BusUpdateWorker(
     appContext: Context,
@@ -55,8 +58,10 @@ class BusUpdateWorker(
             if (widgetIds.isEmpty()) return
 
             val trajetoIds = widgetIds.map { prefs.getWidgetTrajetoId(it) }.distinct()
-            val estados = trajetoIds.associateWith { id ->
-                repo.atualizarTrajeto(PresetTrajetos.porId(id))
+            val estados = coroutineScope {
+                trajetoIds.map { id ->
+                    async { id to repo.atualizarTrajeto(PresetTrajetos.porId(id)) }
+                }.awaitAll().toMap()
             }
 
             for (widgetId in widgetIds) {
@@ -65,13 +70,12 @@ class BusUpdateWorker(
                 BusWidgetProvider.renderWidget(context, manager, widgetId, estado)
             }
 
-            // Se Modo Rápido ativo (toque ou Janela de Rotina): 30s; senão Standby: 4 min
-            val nextIntervalMs = if (prefs.isInHighFrequencyMode()) {
-                FAST_MODE_INTERVAL_MS
-            } else {
-                STANDBY_INTERVAL_MS
+            // Se Modo Rápido ativo: 30s; na madrugada (00:30-04:30) poupa bateria; senão Standby: 4 min
+            if (prefs.isInHighFrequencyMode()) {
+                scheduleNextAlarm(context, FAST_MODE_INTERVAL_MS)
+            } else if (!prefs.isMadrugada()) {
+                scheduleNextAlarm(context, STANDBY_INTERVAL_MS)
             }
-            scheduleNextAlarm(context, nextIntervalMs)
         }
 
         fun ensurePeriodicScheduled(context: Context) {

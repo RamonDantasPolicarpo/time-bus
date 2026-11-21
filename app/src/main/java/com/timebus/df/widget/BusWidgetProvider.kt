@@ -48,7 +48,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             ACTION_MANUAL_REFRESH -> {
-                RotinaPreferences(context).activateBoost()
+                RotinaPreferences(context).ativarModoRapido()
                 runDirectRefresh(context)
             }
             ACTION_ALARM_REFRESH -> {
@@ -124,8 +124,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.txt_sentido, estado.trajeto.sentido)
 
             if (proximo != null) {
-                val remainingMs = (proximo.horarioEpochMs - nowMs).coerceAtLeast(0L)
-                val remainingMin = if (remainingMs < 30_000L) 0L else (remainingMs + 30_000L) / 60_000L
+                val remainingMin = proximo.minutosRestantes(nowMs)
                 val proxColor = SemanticColors.proximityColorArgb(remainingMin, context)
 
                 val mainLabel = when {
@@ -165,7 +164,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
 
             val seguinte = estado.seguinte
             if (seguinte != null) {
-                val segMin = ((seguinte.horarioEpochMs - nowMs) / 60_000L).coerceAtLeast(0L)
+                val segMin = seguinte.minutosRestantes(nowMs)
                 val segLabel = if (is1x2 || layoutId == R.layout.widget_bus_2x2) {
                     "Seg: ${seguinte.horarioFormatado}"
                 } else {

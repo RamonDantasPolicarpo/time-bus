@@ -23,18 +23,7 @@ class TrajetoRepository(
         var erroGps: String? = null
         var tripDetails = carregarTripDetails(trajeto.tripId)
         var veiculos = try {
-            api.getVehicles(trajeto.tripId).map {
-                VeiculoGps(
-                    vehicleId = it.vehicleId ?: "",
-                    lat = it.lat,
-                    lng = it.lng,
-                    heading = it.heading,
-                    seq = it.seq,
-                    startTime = it.startTime,
-                    positionTime = it.positionTime,
-                    delay = it.delay
-                )
-            }
+            api.getVehicles(trajeto.tripId).map { it.toDomain() }
         } catch (_: Exception) {
             erroGps = "Sem conexão para GPS; exibindo tabela"
             emptyList()
@@ -47,18 +36,7 @@ class TrajetoRepository(
                 val inboundDetails = carregarTripDetails(trajeto.inboundTripId)
                 if (inboundDetails != null) {
                     tripDetails = inboundDetails
-                    veiculos = inboundVehicles.map {
-                        VeiculoGps(
-                            vehicleId = it.vehicleId ?: "",
-                            lat = it.lat,
-                            lng = it.lng,
-                            heading = it.heading,
-                            seq = it.seq,
-                            startTime = it.startTime,
-                            positionTime = it.positionTime,
-                            delay = it.delay
-                        )
-                    }
+                    veiculos = inboundVehicles.map { it.toDomain() }
                 }
             }
         }
@@ -110,6 +88,17 @@ class TrajetoRepository(
         cache.saveSnapshot(trajeto.id, estado)
         return estado
     }
+
+    private fun VehicleDto.toDomain(): VeiculoGps = VeiculoGps(
+        vehicleId = vehicleId ?: "",
+        lat = lat,
+        lng = lng,
+        heading = heading,
+        seq = seq,
+        startTime = startTime,
+        positionTime = positionTime,
+        delay = delay
+    )
 
     private suspend fun carregarTimetable(routeId: String): TimetableResponseDto? {
         cache.getTimetable(routeId)?.let { return it }

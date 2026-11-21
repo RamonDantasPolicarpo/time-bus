@@ -7,10 +7,8 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 
 class MobilibusApiClient {
-    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun getTimetable(routeId: String): TimetableResponseDto =
         fetchJson("$BASE_URL/timetable?v=2&route_hash=$routeId")
@@ -44,7 +42,7 @@ class MobilibusApiClient {
                 val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use {
                     it.readText()
                 }
-                json.decodeFromString<T>(body)
+                AppJson.decodeFromString<T>(body)
             } finally {
                 conn.disconnect()
             }

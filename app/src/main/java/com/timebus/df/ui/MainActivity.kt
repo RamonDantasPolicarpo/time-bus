@@ -1,8 +1,10 @@
 package com.timebus.df.ui
 
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -109,8 +111,12 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     var rotinas by remember { mutableStateOf(prefs.getRotinas()) }
 
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     var batteryOptimized by remember {
         mutableStateOf(!powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
+    var exactAlarmMissing by remember {
+        mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms())
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -118,6 +124,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 batteryOptimized = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
+                exactAlarmMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -214,6 +221,38 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                             batteryOptimized = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
                         }) {
                             Text("Liberar", color = colors.amber, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (exactAlarmMissing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    border = BorderStroke(1.dp, colors.amber.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Autorize alarmes exatos para o widget atualizar a cada 30s sem atraso do Android.",
+                            color = colors.textPrimary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            context.startActivity(intent)
+                        }) {
+                            Text("Autorizar", color = colors.amber, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

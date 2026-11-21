@@ -51,7 +51,9 @@ open class BusWidgetProvider : AppWidgetProvider() {
                 RotinaPreferences(context).ativarModoRapido()
                 runDirectRefresh(context)
             }
-            ACTION_ALARM_REFRESH -> {
+            ACTION_ALARM_REFRESH,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 runDirectRefresh(context)
             }
         }

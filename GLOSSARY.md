@@ -29,8 +29,24 @@ Estimativa de horário de chegada de um veículo específico em uma Parada, calc
 _Avoid_: Horário exato, cálculo, tempo real
 
 **Horário Programado**:
-Horário teórico de saída ou passagem previsto na tabela oficial da SEMOB, usado como fallback quando não há Previsão em Tempo Real disponível.
+Horário teórico de saída do terminal ou passagem previsto na tabela oficial da SEMOB, usado como base estrutural ou fallback quando não há Previsão em Tempo Real nem Horário Realista disponível.
 _Avoid_: Tabela, horário fixo, grade
+
+**Horário Realista**:
+Estimativa de passagem em uma Parada calculada a partir dos Horários Programados ajustados pelo tempo real observado em Passagens Registradas para aquela faixa horária e tipo de dia.
+_Avoid_: Média, tabela aprendida, previsão histórica
+
+**Passagem Registrada**:
+Registro de uma viagem que cruzou ou concluiu a janela de passagem por uma Parada, guardando o horário previsto, o horário real e se houve confirmação por GPS.
+_Avoid_: Histórico, passado, log
+
+**Sinal Obsoleto**:
+Estado de um veículo cujo último registro de GPS ultrapassou a janela de frescor aceitável, entrando em período de graça ou sendo descartado como falso positivo.
+_Avoid_: Ônibus fantasma, GPS congelado, lag
+
+**Nível de Confiança**:
+Classificação da confiabilidade e origem de uma previsão exibida ao usuário (Ao Vivo, Sinal Fraco, Estimado sem GPS ou Horário Programado).
+_Avoid_: Status, fonte, cor
 
 **Janela de Rotina**:
 Faixa de horário e dias configurada pelo usuário para que um Trajeto Monitorado seja atualizado em alta frequência automaticamente.

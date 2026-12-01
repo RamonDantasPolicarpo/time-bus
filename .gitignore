@@ -15,3 +15,6 @@
 .agents/
 .claude/
 skills-lock.json
+backend/node_modules/
+backend/.wrangler/
+backend/dist/

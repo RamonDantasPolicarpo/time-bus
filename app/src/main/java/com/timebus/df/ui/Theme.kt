@@ -6,6 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.timebus.df.domain.NivelConfianca
 
 data class TimeBusColors(
     val isDark: Boolean,
@@ -79,4 +80,18 @@ object SemanticColors {
 
     fun proximityColorArgb(remainingMin: Long, context: Context): Int =
         proximityColor(remainingMin, isSystemDark(context)).toArgb()
+
+    fun confiancaColor(confianca: NivelConfianca?, isDark: Boolean): Color {
+        val p = palette(isDark)
+        return when (confianca) {
+            NivelConfianca.AO_VIVO -> p.green
+            NivelConfianca.SINAL_FRACO -> p.amber
+            NivelConfianca.ESTIMADO_SEM_GPS -> p.textSecondary
+            NivelConfianca.HORARIO_PROGRAMADO -> p.textMuted
+            null -> p.red
+        }
+    }
+
+    fun confiancaColorArgb(confianca: NivelConfianca?, context: Context): Int =
+        confiancaColor(confianca, isSystemDark(context)).toArgb()
 }

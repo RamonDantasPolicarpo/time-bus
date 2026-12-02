@@ -12,14 +12,11 @@ import com.timebus.df.R
 import com.timebus.df.data.RotinaPreferences
 import com.timebus.df.data.TrajetoCache
 import com.timebus.df.domain.EstadoTrajeto
-import com.timebus.df.domain.FonteHorario
 import com.timebus.df.domain.PresetTrajetos
 import com.timebus.df.ui.MainActivity
+import com.timebus.df.ui.PresentationFormatters
 import com.timebus.df.ui.SemanticColors
 import com.timebus.df.worker.BusUpdateWorker
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -86,9 +83,6 @@ open class BusWidgetProvider : AppWidgetProvider() {
         const val ACTION_ALARM_REFRESH = "com.timebus.df.ACTION_ALARM_REFRESH"
         const val EXTRA_TRAJETO_ID = "extra_trajeto_id"
 
-        private val zone = ZoneId.of("America/Sao_Paulo")
-        private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-
         fun renderWidget(
             context: Context,
             manager: AppWidgetManager,
@@ -98,12 +92,19 @@ open class BusWidgetProvider : AppWidgetProvider() {
             val providerClass = manager.getAppWidgetInfo(widgetId)?.provider?.className
             val layoutId = layoutForProvider(providerClass)
             val is1x2 = layoutId == R.layout.widget_bus_1x2
+            val is2x2 = layoutId == R.layout.widget_bus_2x2
             val isDark = SemanticColors.isSystemDark(context)
             val palette = SemanticColors.palette(isDark)
 
             val views = RemoteViews(context.packageName, layoutId)
             val nowMs = System.currentTimeMillis()
             val proximo = estado.proximo
+            val idadeSegundos = PresentationFormatters.calcularIdadeAtualizacaoSegundos(
+                atualizadoEmMs = estado.atualizadoEmMs,
+                idadeSnapshotSegundos = estado.idadeSnapshotSegundos,
+                nowMs = nowMs
+            )
+            val frescorCurto = PresentationFormatters.formatarFrescorCurto(idadeSegundos)
 
             // Aplica fundo e cores de texto explicitamente para garantir contraste no claro/escuro
             views.setInt(
@@ -125,7 +126,7 @@ open class BusWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.btn_refresh, secondaryInt)
 
             views.setTextViewText(R.id.txt_linha, estado.trajeto.linha)
-            views.setTextViewText(R.id.txt_parada, estado.trajeto.paradaCurta)
+            views.setTextViewText(R.id.txt_parada, PresentationFormatters.nomeExibicaoParada(estado.trajeto))
             views.setTextViewText(R.id.txt_sentido, estado.trajeto.sentido)
 
             if (proximo != null) {
@@ -141,49 +142,56 @@ open class BusWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.txt_minutos, proxColor)
 
                 val horarioLabel = when {
-                    is1x2 -> proximo.horarioFormatado
+                    is1x2 -> if (idadeSegundos != null) {
+                        "${proximo.horarioFormatado} · $frescorCurto"
+                    } else {
+                        proximo.horarioFormatado
+                    }
                     layoutId == R.layout.widget_bus && proximo.horarioProgramadoFormatado != null ->
-                        "às ${proximo.horarioFormatado} (prev. ${proximo.horarioProgramadoFormatado})"
+                        "às ${proximo.horarioFormatado} (prog. ${proximo.horarioProgramadoFormatado})"
                     else -> "às ${proximo.horarioFormatado}"
                 }
                 views.setTextViewText(R.id.txt_horario_proximo, horarioLabel)
 
-                val isGps = proximo.fonte == FonteHorario.TEMPO_REAL
-                val fonteLabel = when {
-                    is1x2 -> "●"
-                    isGps -> "● GPS"
-                    else -> "● Tabela"
-                }
-                views.setTextViewText(R.id.txt_fonte, fonteLabel)
+                val confiancaLabel = "● ${PresentationFormatters.confiancaWidgetLabel(proximo.confianca)}"
+                views.setTextViewText(R.id.txt_fonte, confiancaLabel)
                 views.setTextColor(
                     R.id.txt_fonte,
-                    if (isGps) palette.green.toArgb() else palette.amber.toArgb()
+                    SemanticColors.confiancaColorArgb(proximo.confianca, context)
                 )
             } else {
                 views.setTextViewText(R.id.txt_minutos, "--")
                 views.setTextColor(R.id.txt_minutos, primaryInt)
-                views.setTextViewText(R.id.txt_horario_proximo, if (is1x2) "--:--" else "Sem viagens")
-                views.setTextViewText(R.id.txt_fonte, if (is1x2) "●" else "● Offline")
-                views.setTextColor(R.id.txt_fonte, palette.red.toArgb())
+                views.setTextViewText(
+                    R.id.txt_horario_proximo,
+                    when {
+                        is1x2 && idadeSegundos != null -> "--:-- · $frescorCurto"
+                        is1x2 -> "--:--"
+                        else -> "Sem viagens"
+                    }
+                )
+                views.setTextViewText(R.id.txt_fonte, "● ${PresentationFormatters.confiancaWidgetLabel(null)}")
+                views.setTextColor(R.id.txt_fonte, SemanticColors.confiancaColorArgb(null, context))
             }
 
             val seguinte = estado.seguinte
             if (seguinte != null) {
                 val segMin = seguinte.minutosRestantes(nowMs)
-                val segLabel = if (is1x2 || layoutId == R.layout.widget_bus_2x2) {
+                val segLabel = if (is1x2 || is2x2) {
                     "Seg: ${seguinte.horarioFormatado}"
                 } else {
-                    "Seguinte: ${seguinte.horarioFormatado} (${segMin} min)"
+                    val segConf = PresentationFormatters.confiancaWidgetLabel(seguinte.confianca)
+                    "Seguinte: ${seguinte.horarioFormatado} (${segMin} min · $segConf)"
                 }
                 views.setTextViewText(R.id.txt_seguinte, segLabel)
             } else {
-                views.setTextViewText(R.id.txt_seguinte, if (is1x2) "Seg: --:--" else "Sem próximo hoje")
+                views.setTextViewText(R.id.txt_seguinte, if (is1x2 || is2x2) "Seg: --:--" else "Sem próximo hoje")
             }
 
-            val updatedLabel = if (estado.atualizadoEmMs > 0L) {
-                Instant.ofEpochMilli(estado.atualizadoEmMs).atZone(zone).format(timeFmt)
+            val updatedLabel = if (is2x2) {
+                frescorCurto
             } else {
-                "--:--"
+                PresentationFormatters.formatarFrescor(idadeSegundos)
             }
             views.setTextViewText(R.id.txt_atualizado, updatedLabel)
 

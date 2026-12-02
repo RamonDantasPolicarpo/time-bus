@@ -50,8 +50,8 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="sans-serif-bold"
-            android:text="● Tabela"
-            android:textColor="#F59E0B"
+            android:text="● Programado"
+            android:textColor="#71717A"
             android:textSize="11sp" />
 
         <TextView
@@ -136,7 +136,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:fontFeatureSettings="tnum"
-            android:text="--:--"
+            android:text="Atualizado há --"
             android:textColor="@color/widget_text_muted"
             android:textSize="10sp" />
     </LinearLayout>

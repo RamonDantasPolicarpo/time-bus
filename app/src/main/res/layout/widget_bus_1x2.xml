@@ -34,13 +34,16 @@
 
             <TextView
                 android:id="@+id/txt_fonte"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-bold"
-                android:text="●"
+                android:maxLines="1"
+                android:text="● Ao Vivo"
                 android:textColor="#22C55E"
-                android:textSize="10sp" />
+                android:textSize="9sp" />
         </LinearLayout>
 
         <TextView

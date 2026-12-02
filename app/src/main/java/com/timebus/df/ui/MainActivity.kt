@@ -71,10 +71,12 @@ import com.timebus.df.data.RotinaPreferences
 import com.timebus.df.data.TrajetoRepository
 import com.timebus.df.domain.ChegadaOnibus
 import com.timebus.df.domain.EstadoTrajeto
-import com.timebus.df.domain.FonteHorario
 import com.timebus.df.domain.JanelaRotina
+import com.timebus.df.domain.NivelConfianca
+import com.timebus.df.domain.PassagemRegistrada
 import com.timebus.df.domain.PresetTrajetos
 import com.timebus.df.domain.ProgressoTrajeto
+import com.timebus.df.domain.StatusPassagem
 import com.timebus.df.domain.TrajetoMonitorado
 import com.timebus.df.widget.BusWidgetProvider
 import com.timebus.df.worker.BusUpdateWorker
@@ -85,7 +87,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val FOREGROUND_POLLING_MS = 15_000L
-private const val COUNTDOWN_TICK_MS = 5_000L
+private const val COUNTDOWN_TICK_MS = 1_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,7 +115,6 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     var estado by remember { mutableStateOf(repo.getCachedSnapshot(selected.id) ?: EstadoTrajeto(selected)) }
     var carregando by remember { mutableStateOf(false) }
     var showRotinaDialog by remember { mutableStateOf(false) }
-    var showPast by remember { mutableStateOf(false) }
     var showTimeline by remember { mutableStateOf(false) }
     var rotinas by remember { mutableStateOf(prefs.getRotinas()) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -187,7 +188,6 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     }
 
     LaunchedEffect(selected.id) {
-        showPast = false
         showTimeline = false
     }
 
@@ -341,7 +341,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                                 style = TextStyle(fontFeatureSettings = "tnum")
                             )
                             Text(
-                                text = trajeto.paradaCurta,
+                                text = PresentationFormatters.nomeExibicaoParada(trajeto),
                                 color = if (active) colors.bg.copy(alpha = 0.8f) else colors.textSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -353,8 +353,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
             }
 
             val gradeBase = estado.gradeProgramada.ifEmpty { estado.todasHoje }
-            val passadas = remember(gradeBase) { gradeBase.filter { it.passou } }
-            val futurasTabela = remember(gradeBase) { gradeBase.filter { !it.passou } }
+            val futurosProgramados = remember(gradeBase) { gradeBase.filter { !it.passou } }
 
             LazyColumn(
                 modifier = Modifier
@@ -386,7 +385,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                 if (estado.veiculosTempoReal.isNotEmpty()) {
                     item(key = "header_gps") {
                         Text(
-                            text = "VEÍCULOS RASTREADOS (GPS • ${estado.veiculosTempoReal.size})",
+                            text = "PREVISÕES EM TEMPO REAL (${estado.veiculosTempoReal.size})",
                             color = colors.green,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -407,9 +406,48 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     }
                 }
 
-                item(key = "header_table") {
+                item(key = "header_passagens") {
                     Text(
-                        text = "GRADE TEÓRICA SEMOB (TABELA • ${futurasTabela.size} restantes)",
+                        text = "PASSAGENS REGISTRADAS HOJE (${estado.passagensHoje.size})",
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                    )
+                }
+
+                if (estado.passagensHoje.isEmpty()) {
+                    item(key = "passagens_empty") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.surface),
+                            border = BorderStroke(1.dp, colors.border)
+                        ) {
+                            Text(
+                                text = "Nenhuma passagem registrada hoje para esta parada.",
+                                color = colors.textMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = estado.passagensHoje,
+                        key = { "passagem_${it.id}_${it.horarioPrevistoEpochMs}" }
+                    ) { passagem ->
+                        PassagemRow(
+                            passagem = passagem,
+                            colors = colors
+                        )
+                    }
+                }
+
+                item(key = "header_programados") {
+                    Text(
+                        text = "HORÁRIOS PROGRAMADOS (${futurosProgramados.size} restantes)",
                         color = colors.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -418,48 +456,9 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     )
                 }
 
-                if (passadas.isNotEmpty()) {
-                    item(key = "toggle_past") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showPast = !showPast }
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (showPast) "Ocultar ${passadas.size} horários passados da tabela" else "Ver ${passadas.size} horários passados da tabela",
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (showPast) "▲" else "▼",
-                                color = colors.textMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    if (showPast) {
-                        items(
-                            items = passadas,
-                            key = { "past_${it.horarioEpochMs}_${it.horarioFormatado}" }
-                        ) { chegada ->
-                            ArrivalRow(
-                                chegada = chegada,
-                                nowMs = nowMs,
-                                isProximo = false,
-                                colors = colors
-                            )
-                        }
-                    }
-                }
-
                 items(
-                    items = futurasTabela,
-                    key = { "tab_${it.horarioEpochMs}_${it.horarioFormatado}" }
+                    items = futurosProgramados,
+                    key = { "prog_${it.horarioEpochMs}_${it.horarioFormatado}" }
                 ) { chegada ->
                     ArrivalRow(
                         chegada = chegada,
@@ -509,6 +508,12 @@ private fun HeroCard(
     onToggleTimeline: () -> Unit
 ) {
     val proximo = estado.proximo
+    val idadeAtualizacao = PresentationFormatters.calcularIdadeAtualizacaoSegundos(
+        atualizadoEmMs = estado.atualizadoEmMs,
+        idadeSnapshotSegundos = estado.idadeSnapshotSegundos,
+        nowMs = nowMs
+    )
+    val frescorText = PresentationFormatters.formatarFrescor(idadeAtualizacao)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -525,7 +530,7 @@ private fun HeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${estado.trajeto.linha} • ${estado.trajeto.paradaCurta}",
+                    text = "${estado.trajeto.linha} • ${PresentationFormatters.nomeExibicaoParada(estado.trajeto)}",
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -534,16 +539,31 @@ private fun HeroCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                SourceBadge(fonte = proximo?.fonte, colors = colors)
+                ConfiancaBadge(confianca = proximo?.confianca, colors = colors)
             }
 
-            Text(
-                text = estado.trajeto.paradaNome,
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = estado.trajeto.paradaNome,
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = frescorText,
+                    color = colors.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
 
             if (proximo != null) {
                 val min = proximo.minutosRestantes(nowMs)
@@ -576,16 +596,26 @@ private fun HeroCard(
                 }
 
                 val metaParts = buildList {
-                    proximo.horarioProgramadoFormatado?.let { add("Tabela: $it") }
-                    proximo.atrasoMinutos?.let { atr ->
-                        if (atr > 0) add("Atraso real: +${atr} min")
-                        else if (atr < 0) add("Adiantado: ${atr} min")
+                    proximo.horarioProgramadoFormatado?.let { add("Programado: $it") }
+                    proximo.horarioRealistaFormatado
+                        ?.takeIf { it != proximo.horarioFormatado && it != proximo.horarioProgramadoFormatado }
+                        ?.let { add("Realista: $it") }
+                    PresentationFormatters.formatarAtraso(proximo.atrasoMinutos)?.let { atrasoTxt ->
+                        val atr = proximo.atrasoMinutos ?: 0
+                        add(if (atr > 0) "Atraso: $atrasoTxt" else atrasoTxt)
+                    }
+                    if (proximo.confianca == NivelConfianca.SINAL_FRACO && proximo.idadeSinalSegundos != null) {
+                        add("Sinal há ${proximo.idadeSinalSegundos}s")
                     }
                 }
                 if (metaParts.isNotEmpty()) {
                     Text(
                         text = metaParts.joinToString(" • "),
-                        color = if ((proximo.atrasoMinutos ?: 0) > 10) colors.amber else colors.textSecondary,
+                        color = if ((proximo.atrasoMinutos ?: 0) > 10 || proximo.confianca == NivelConfianca.SINAL_FRACO) {
+                            colors.amber
+                        } else {
+                            colors.textSecondary
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         style = TextStyle(fontFeatureSettings = "tnum")
@@ -600,7 +630,7 @@ private fun HeroCard(
                 )
             }
 
-            // Barra de progresso da rota e timeline expansível das paradas
+            // Barra de progresso do trajeto e timeline expansível das paradas
             estado.progresso?.let { prog ->
                 RouteProgressSection(
                     progresso = prog,
@@ -612,9 +642,9 @@ private fun HeroCard(
 
             estado.seguinte?.let { seg ->
                 val segMin = seg.minutosRestantes(nowMs)
-                val segFonte = if (seg.fonte == FonteHorario.TEMPO_REAL) "GPS" else "Tabela"
+                val segConfianca = PresentationFormatters.confiancaLabel(seg.confianca)
                 Text(
-                    text = "Seguinte: ${seg.horarioFormatado} (em $segMin min • $segFonte)",
+                    text = "Seguinte: ${seg.horarioFormatado} (em $segMin min • $segConfianca)",
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     style = TextStyle(fontFeatureSettings = "tnum")
@@ -704,7 +734,7 @@ private fun RouteProgressSection(
                             ) {}
                             Text(
                                 text = when {
-                                    stop.atual -> "${stop.nome} (Ônibus aqui)"
+                                    stop.atual -> "${stop.nome} (Veículo aqui)"
                                     stop.alvo -> "${stop.nome} (Sua parada)"
                                     else -> stop.nome
                                 },
@@ -728,12 +758,9 @@ private fun RouteProgressSection(
 }
 
 @Composable
-private fun SourceBadge(fonte: FonteHorario?, colors: TimeBusColors) {
-    val (label, dotColor) = when (fonte) {
-        FonteHorario.TEMPO_REAL -> "GPS" to colors.green
-        FonteHorario.PROGRAMADO -> "Tabela" to colors.amber
-        null -> "Offline" to colors.red
-    }
+private fun ConfiancaBadge(confianca: NivelConfianca?, colors: TimeBusColors) {
+    val label = PresentationFormatters.confiancaLabel(confianca)
+    val dotColor = SemanticColors.confiancaColor(confianca, colors.isDark)
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = colors.surfaceVariant,
@@ -764,6 +791,15 @@ private fun ArrivalRow(
 ) {
     val min = chegada.minutosRestantes(nowMs)
     val accent = if (isProximo) SemanticColors.proximityColor(min, colors.isDark) else colors.textPrimary
+    val confiancaColor = SemanticColors.confiancaColor(chegada.confianca, colors.isDark)
+    val confiancaLabel = PresentationFormatters.confiancaLabel(chegada.confianca)
+    val detailParts = buildList {
+        add(confiancaLabel)
+        chegada.veiculoId?.takeIf { it.isNotBlank() }?.let { add("Veíc. $it") }
+        chegada.horarioProgramadoFormatado
+            ?.takeIf { it != chegada.horarioFormatado }
+            ?.let { add("Prog. $it") }
+    }
 
     Card(
         modifier = Modifier
@@ -807,21 +843,95 @@ private fun ArrivalRow(
                     )
                 }
             }
-            Text(
-                text = when {
-                    chegada.fonte == FonteHorario.TEMPO_REAL && chegada.horarioProgramadoFormatado != null ->
-                        "Veíc. ${chegada.veiculoId ?: ""} • tab. ${chegada.horarioProgramadoFormatado}"
-                    chegada.fonte == FonteHorario.TEMPO_REAL ->
-                        "Veíc. ${chegada.veiculoId ?: "GPS"}"
-                    isProximo -> "Próximo • Tabela"
-                    chegada.passou -> "Passou"
-                    else -> "Tabela"
-                },
-                color = colors.textSecondary,
-                fontSize = 11.sp,
-                fontWeight = if (isProximo) FontWeight.Bold else FontWeight.Normal,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = confiancaColor) {}
+                Text(
+                    text = detailParts.joinToString(" • "),
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = if (isProximo) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassagemRow(
+    passagem: PassagemRegistrada,
+    colors: TimeBusColors
+) {
+    val statusColor = when (passagem.status) {
+        StatusPassagem.CONFIRMADO_GPS -> colors.green
+        StatusPassagem.GPS_PERDIDO -> colors.amber
+        StatusPassagem.NAO_CONFIRMADO -> colors.textMuted
+    }
+    val statusLabel = PresentationFormatters.statusPassagemLabel(passagem.status)
+    val atrasoLabel = PresentationFormatters.formatarAtraso(passagem.atrasoMinutos)
+    val atrasoColor = when {
+        passagem.atrasoMinutos == null -> colors.textSecondary
+        passagem.atrasoMinutos > 0 -> colors.amber
+        else -> colors.green
+    }
+    val subParts = buildList {
+        add(statusLabel)
+        passagem.veiculoId?.takeIf { it.isNotBlank() }?.let { add("Veíc. $it") }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = PresentationFormatters.formatarHorarioPassagem(passagem),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.weight(1f)
+                )
+                atrasoLabel?.let { txt ->
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = txt,
+                        color = atrasoColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
+                Text(
+                    text = subParts.joinToString(" • "),
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
         }
     }
 }

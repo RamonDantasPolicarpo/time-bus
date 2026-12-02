@@ -68,7 +68,7 @@ class TrajetoRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            erroGps = "Sem conexão para GPS; exibindo tabela"
+            erroGps = "Sem conexão para GPS; exibindo Horário Programado"
             emptyList()
         }
 
@@ -94,7 +94,7 @@ class TrajetoRepository(
 
         if (timetable == null) {
             val snapshot = cache.getSnapshot(trajeto.id)
-            return snapshot?.copy(erro = "Sem internet e sem tabela em cache")
+            return snapshot?.copy(erro = "Sem internet e sem Horário Programado em cache")
                 ?: EstadoTrajeto(
                     trajeto = trajeto,
                     atualizadoEmMs = agoraMs,

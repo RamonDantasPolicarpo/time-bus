@@ -1,4 +1,9 @@
-import { formatTimeHHMM, parseDepartureEpochMs, toBrtParts } from './time.js';
+import { formatTimeHHMM, parseDepartureEpochMs } from './time.js';
+import {
+  listarPartidasProgramadasDia,
+  parearVeiculosComProgramacao,
+  type PartidaProgramada,
+} from './passagens.js';
 import type { VeiculoFiltrado } from './staleness.js';
 import {
   haversineMetersExact,
@@ -25,34 +30,37 @@ export function haversineMeters(
   return Math.round(haversineMetersExact(lat1, lon1, lat2, lon2));
 }
 
+export interface OpcoesHorariosProgramados {
+  partidasDoDia?: PartidaProgramada[];
+  partidasExcluidas?: Set<string>;
+  stopOffsetSeconds?: number;
+}
+
 export function calcularHorariosProgramados(
   trajeto: TrajetoMonitorado,
   servicos: MobilibusService[],
   nowMs: number,
+  opcoes: OpcoesHorariosProgramados = {},
 ): ChegadaDto[] {
-  const { dayOfWeek, dateStr } = toBrtParts(nowMs);
-  const partidas = new Set<string>();
-
-  for (const servico of servicos) {
-    if (!servico.days[dayOfWeek]) continue;
-    if (servico.start && dateStr < servico.start) continue;
-    if (servico.end && dateStr > servico.end) continue;
-    for (const d of servico.departures) {
-      if (d.dep) partidas.add(d.dep);
-    }
-  }
+  const partidas =
+    opcoes.partidasDoDia ??
+    listarPartidasProgramadasDia(
+      servicos,
+      nowMs,
+      opcoes.stopOffsetSeconds ?? trajeto.stopOffsetSeconds,
+    );
 
   const chegadas: ChegadaDto[] = [];
-  for (const dep of partidas) {
-    const chegadaMs = parseDepartureEpochMs(dep, nowMs, trajeto.stopOffsetSeconds);
-    if (chegadaMs === null || chegadaMs < nowMs) continue;
+  for (const partida of partidas) {
+    if (opcoes.partidasExcluidas?.has(partida.chave)) continue;
+    if (partida.chegadaPrevistaMs < nowMs) continue;
     chegadas.push({
-      horarioEpochMs: chegadaMs,
-      horarioFormatado: formatTimeHHMM(chegadaMs),
+      horarioEpochMs: partida.chegadaPrevistaMs,
+      horarioFormatado: formatTimeHHMM(partida.chegadaPrevistaMs),
       confianca: 'HORARIO_PROGRAMADO',
       veiculoId: null,
       idadeSinalSegundos: null,
-      horarioProgramadoFormatado: formatTimeHHMM(chegadaMs),
+      horarioProgramadoFormatado: formatTimeHHMM(partida.chegadaPrevistaMs),
       horarioRealistaFormatado: null,
       atrasoMinutos: null,
     });
@@ -63,6 +71,7 @@ export function calcularHorariosProgramados(
 
 export interface OpcoesPrevisaoTempoReal {
   estadosAnteriores?: Map<string, EstadoVeiculoPersistido>;
+  partidasDoDia?: PartidaProgramada[];
   inbound?: {
     paradas: MobilibusStop[];
     veiculos: VeiculoFiltrado[];
@@ -79,10 +88,20 @@ export function calcularPrevisoesTempoReal(
   chegadas: ChegadaDto[];
   progressoPrincipal: ProgressoTrajetoDto | null;
   veiculosRastreados: EstadoCinematicoVeiculo[];
+  rotaPrincipal: RotaProjetavel | null;
+  targetIndex: number;
+  partidasPareadas: Set<string>;
 } {
   const temInbound = (opcoes.inbound?.veiculos.length ?? 0) > 0;
   if (paradas.length === 0 || (veiculos.length === 0 && !temInbound)) {
-    return { chegadas: [], progressoPrincipal: null, veiculosRastreados: [] };
+    return {
+      chegadas: [],
+      progressoPrincipal: null,
+      veiculosRastreados: [],
+      rotaPrincipal: null,
+      targetIndex: -1,
+      partidasPareadas: new Set(),
+    };
   }
 
   const { rotaPrincipal, targetIndex, rastreados } = rastrearVeiculosTrajeto({
@@ -94,22 +113,42 @@ export function calcularPrevisoesTempoReal(
   });
 
   if (targetIndex === -1 || rastreados.length === 0) {
-    return { chegadas: [], progressoPrincipal: null, veiculosRastreados: [] };
+    return {
+      chegadas: [],
+      progressoPrincipal: null,
+      veiculosRastreados: [],
+      rotaPrincipal,
+      targetIndex,
+      partidasPareadas: new Set(),
+    };
   }
+
+  const { matchesPorVeiculo, partidasPareadas } = parearVeiculosComProgramacao(
+    rastreados,
+    opcoes.partidasDoDia ?? [],
+    nowMs,
+  );
 
   const targetOffset = paradas[targetIndex]!.int ?? trajeto.stopOffsetSeconds;
   const chegadas: ChegadaDto[] = rastreados.map((r) => {
     const arrivalMs = nowMs + r.tempoRestanteSegundos * 1000;
-    const programadoMs =
-      r.origem === 'PRINCIPAL' && r.veiculo.raw.startTime
+    const matched = matchesPorVeiculo.get(r.veiculo.veiculoKey);
+
+    let programadoMs: number | null = null;
+    let atrasoMinutos: number | null = null;
+
+    if (matched) {
+      programadoMs = matched.chegadaPrevistaMs;
+      atrasoMinutos = Math.round((arrivalMs - matched.chegadaPrevistaMs) / 60_000);
+    } else if (r.origem === 'PRINCIPAL') {
+      programadoMs = r.veiculo.raw.startTime
         ? parseDepartureEpochMs(r.veiculo.raw.startTime, nowMs, targetOffset)
         : null;
-    const atrasoMinutos =
-      r.origem === 'PRINCIPAL' &&
-      typeof r.veiculo.raw.delay === 'number' &&
-      Math.abs(r.veiculo.raw.delay) >= 120
-        ? Math.trunc(r.veiculo.raw.delay / 60)
-        : null;
+      atrasoMinutos =
+        typeof r.veiculo.raw.delay === 'number' && Math.abs(r.veiculo.raw.delay) >= 120
+          ? Math.trunc(r.veiculo.raw.delay / 60)
+          : null;
+    }
 
     return {
       horarioEpochMs: arrivalMs,
@@ -135,6 +174,9 @@ export function calcularPrevisoesTempoReal(
     chegadas,
     progressoPrincipal,
     veiculosRastreados: rastreados,
+    rotaPrincipal,
+    targetIndex,
+    partidasPareadas,
   };
 }
 
@@ -176,16 +218,16 @@ function construirProgresso(
   };
 }
 
+/**
+ * Combina as previsões ao vivo com os horários programados não pareados,
+ * ordenando cronologicamente sem o corte ingênuo de `primeiraReal + 8min`.
+ */
 export function combinarFilaChegadas(
   tempoReal: ChegadaDto[],
-  programadas: ChegadaDto[],
+  programadasNaoPareadas: ChegadaDto[],
 ): ChegadaDto[] {
-  if (tempoReal.length === 0) return programadas;
-  const primeiraReal = tempoReal[0]!;
-  const restoProgramado = programadas.filter(
-    (p) => p.horarioEpochMs > primeiraReal.horarioEpochMs + 8 * 60_000,
-  );
-  return [...tempoReal, ...restoProgramado].sort(
+  if (tempoReal.length === 0) return programadasNaoPareadas;
+  return [...tempoReal, ...programadasNaoPareadas].sort(
     (a, b) => a.horarioEpochMs - b.horarioEpochMs,
   );
 }

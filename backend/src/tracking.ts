@@ -20,6 +20,7 @@ export interface EstadoVeiculoPersistido {
   lat: number;
   lng: number;
   seq: number | null;
+  startTime?: string | null;
   progressoMetros: number | null;
   velocidadeMps: number | null;
   ultimoPingMs: number;

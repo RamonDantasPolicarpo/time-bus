@@ -1,4 +1,5 @@
 import { formatTimeHHMM, toBrtParts } from './time.js';
+import type { NovaPassagemRegistrada } from './passagens.js';
 import type { VeiculoFiltrado } from './staleness.js';
 import type { EstadoVeiculoPersistido } from './tracking.js';
 import type {
@@ -44,6 +45,7 @@ interface EstadoVeiculoRow {
   lat: number;
   lng: number;
   seq: number | null;
+  start_time: string | null;
   progresso_metros: number | null;
   velocidade_mps: number | null;
   ultimo_ping_ms: number;
@@ -166,12 +168,44 @@ export class TimeBusRepository {
     }));
   }
 
+  async insertPassagensRegistradas(passagens: NovaPassagemRegistrada[]): Promise<number> {
+    if (passagens.length === 0) return 0;
+
+    const statements = passagens.map((p) =>
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO passagens_registradas (
+            id, trajeto_id, data_local, faixa_30min, tipo_dia,
+            veiculo_key, start_time, horario_previsto_ms, horario_real_ms,
+            atraso_segundos, status, criado_em_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          p.id,
+          p.trajetoId,
+          p.dataLocal,
+          p.faixa30min,
+          p.tipoDia,
+          p.veiculoKey,
+          p.startTime,
+          p.horarioPrevistoMs,
+          p.horarioRealMs,
+          p.atrasoSegundos,
+          p.status,
+          p.criadoEmMs,
+        ),
+    );
+
+    await this.db.batch(statements);
+    return statements.length;
+  }
+
   async listEstadosVeiculos(
     trajetoId: string,
   ): Promise<Map<string, EstadoVeiculoPersistido>> {
     const result = await this.db
       .prepare(
-        `SELECT veiculo_key, lat, lng, seq, progresso_metros, velocidade_mps,
+        `SELECT veiculo_key, lat, lng, seq, start_time, progresso_metros, velocidade_mps,
                 ultimo_ping_ms, atualizado_em_ms
          FROM estado_veiculos
          WHERE trajeto_id = ?`,
@@ -186,6 +220,7 @@ export class TimeBusRepository {
         lat: row.lat,
         lng: row.lng,
         seq: row.seq ?? null,
+        startTime: row.start_time ?? null,
         progressoMetros: row.progresso_metros ?? null,
         velocidadeMps: row.velocidade_mps ?? null,
         ultimoPingMs: row.ultimo_ping_ms,
@@ -204,6 +239,7 @@ export class TimeBusRepository {
     veiculos: VeiculoFiltrado[],
     nowMs: number,
     metricasPorVeiculo?: Map<string, { progressoMetros: number; velocidadeMps: number | null }>,
+    chavesRetidas?: Set<string>,
   ): Promise<number> {
     const existing = await this.db
       .prepare(
@@ -280,7 +316,7 @@ export class TimeBusRepository {
     }
 
     for (const oldKey of existingMap.keys()) {
-      if (!currentKeys.has(oldKey)) {
+      if (!currentKeys.has(oldKey) && !chavesRetidas?.has(oldKey)) {
         statements.push(
           this.db
             .prepare(`DELETE FROM estado_veiculos WHERE trajeto_id = ? AND veiculo_key = ?`)

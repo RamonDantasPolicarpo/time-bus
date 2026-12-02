@@ -3,9 +3,15 @@ import {
   calcularPrevisoesTempoReal,
   combinarFilaChegadas,
 } from './eta.js';
+import {
+  detectarPassagensRegistradas,
+  listarPartidasProgramadasDia,
+  mapNovaPassagemToDto,
+} from './passagens.js';
 import { TimeBusRepository } from './repository.js';
 import { filtrarVeiculosAtivos } from './staleness.js';
-import { isOvernightPause } from './time.js';
+import { isOvernightPause, toBrtParts } from './time.js';
+import { construirRotaProjetavel } from './tracking.js';
 import type {
   EstadoTrajetoDto,
   MobilibusClient,
@@ -139,23 +145,68 @@ export class TimeBusCollector {
           }
         : undefined;
 
+    const targetIndex = paradas.findIndex((p) => p.stopId === trajeto.stopId);
+    const targetOffset =
+      (targetIndex >= 0 ? paradas[targetIndex]?.int : undefined) ?? trajeto.stopOffsetSeconds;
+    const partidasDoDia = listarPartidasProgramadasDia(servicos, nowMs, targetOffset);
+
     const {
       chegadas: tempoReal,
       progressoPrincipal,
       veiculosRastreados,
+      rotaPrincipal,
+      partidasPareadas,
     } = calcularPrevisoesTempoReal(trajeto, paradas, veiculosAtivos, nowMs, {
       estadosAnteriores,
+      partidasDoDia,
       inbound,
     });
-    const programadas = calcularHorariosProgramados(trajeto, servicos, nowMs);
+    const programadas = calcularHorariosProgramados(trajeto, servicos, nowMs, {
+      partidasDoDia,
+      partidasExcluidas: partidasPareadas,
+    });
     const chegadas = combinarFilaChegadas(tempoReal, programadas);
+
+    const rotaParaPassagens =
+      rotaPrincipal ?? (paradas.length > 0 ? construirRotaProjetavel(paradas) : null);
+    const { novasPassagens, progressoAposAlvoPorVeiculo, chavesRetidasEmGraca } =
+      rotaParaPassagens && targetIndex >= 0
+        ? detectarPassagensRegistradas({
+            trajeto,
+            rotaPrincipal: rotaParaPassagens,
+            targetIndex,
+            stopOffsetSeconds: targetOffset,
+            veiculosAtivos,
+            estadosAnteriores,
+            partidasDoDia,
+            passagensExistentes: passagensHoje,
+            nowMs,
+          })
+        : {
+            novasPassagens: [],
+            progressoAposAlvoPorVeiculo: new Map<string, number>(),
+            chavesRetidasEmGraca: new Set<string>(),
+          };
+
+    const passagensWrites = await this.repo.insertPassagensRegistradas(novasPassagens);
+
+    const hojeDataLocal = toBrtParts(nowMs).dateStr;
+    const passagensAtualizadas =
+      novasPassagens.length > 0
+        ? [
+            ...passagensHoje,
+            ...novasPassagens
+              .filter((p) => p.dataLocal === hojeDataLocal)
+              .map(mapNovaPassagemToDto),
+          ].sort((a, b) => b.horarioRealEpochMs - a.horarioRealEpochMs)
+        : passagensHoje;
 
     const estado: EstadoTrajetoDto = {
       trajeto,
       proximo: chegadas[0] ?? null,
       seguinte: chegadas[1] ?? null,
       chegadas,
-      passagensHoje,
+      passagensHoje: passagensAtualizadas,
       progresso: progressoPrincipal,
       atualizadoEmMs: nowMs,
       idadeSnapshotSegundos: 0,
@@ -178,6 +229,17 @@ export class TimeBusCollector {
         veiculosParaPersistir.push(r.veiculo);
       }
     }
+    for (const [veiculoKey, progressoApos] of progressoAposAlvoPorVeiculo.entries()) {
+      const atual = metricasPorVeiculo.get(veiculoKey);
+      if (atual) {
+        atual.progressoMetros = Math.max(atual.progressoMetros, progressoApos);
+      } else {
+        metricasPorVeiculo.set(veiculoKey, {
+          progressoMetros: progressoApos,
+          velocidadeMps: estadosAnteriores.get(veiculoKey)?.velocidadeMps ?? null,
+        });
+      }
+    }
 
     const fingerprint = calcularFingerprintEstado(estado);
     const vehicleWrites = await this.repo.syncEstadosVeiculosIfChanged(
@@ -185,6 +247,7 @@ export class TimeBusCollector {
       veiculosParaPersistir,
       nowMs,
       metricasPorVeiculo,
+      chavesRetidasEmGraca,
     );
     const snapshotWrote = await this.repo.upsertSnapshotIfChanged(
       trajeto.id,
@@ -198,7 +261,7 @@ export class TimeBusCollector {
 
     return {
       estado,
-      writesD1: vehicleWrites + (snapshotWrote ? 1 : 0),
+      writesD1: passagensWrites + vehicleWrites + (snapshotWrote ? 1 : 0),
     };
   }
 

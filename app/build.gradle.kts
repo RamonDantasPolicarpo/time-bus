@@ -14,11 +14,31 @@ val localProperties = Properties().apply {
     }
 }
 
-fun localConfigValue(key: String): String =
-    (localProperties.getProperty(key) ?: "")
-        .trim()
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
+fun resolveConfig(key: String): String =
+    System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (project.findProperty(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: ""
+
+fun escapeBuildConfigString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val releaseKeystorePath = resolveConfig("ANDROID_KEYSTORE_PATH")
+    .ifEmpty {
+        rootProject.file("keystore.jks").takeIf { it.exists() }?.absolutePath ?: ""
+    }
+val releaseKeystorePassword = resolveConfig("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveConfig("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = resolveConfig("ANDROID_KEY_PASSWORD")
+
+val hasReleaseSigning = releaseKeystorePath.isNotEmpty() &&
+    rootProject.file(releaseKeystorePath).exists() &&
+    releaseKeystorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
+val resolvedVersionName = resolveConfig("APP_VERSION_NAME").ifEmpty { "0.1.0" }
+val resolvedVersionCode = resolveConfig("APP_VERSION_CODE").toIntOrNull() ?: 1
 
 android {
     namespace = "com.timebus.df"
@@ -28,17 +48,39 @@ android {
         applicationId = "com.timebus.df"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
-        buildConfigField("String", "CLOUD_BASE_URL", "\"${localConfigValue("CLOUD_BASE_URL")}\"")
-        buildConfigField("String", "CLOUD_APP_KEY", "\"${localConfigValue("CLOUD_APP_KEY")}\"")
+        buildConfigField(
+            "String",
+            "CLOUD_BASE_URL",
+            "\"${escapeBuildConfigString(resolveConfig("CLOUD_BASE_URL"))}\""
+        )
+        buildConfigField(
+            "String",
+            "CLOUD_APP_KEY",
+            "\"${escapeBuildConfigString(resolveConfig("CLOUD_APP_KEY"))}\""
+        )
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

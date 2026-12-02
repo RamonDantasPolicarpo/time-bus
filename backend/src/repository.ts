@@ -1,3 +1,10 @@
+import {
+  chaveEstatisticaFaixa,
+  type AmostraPassagemAprendizado,
+  type EstatisticaFaixa,
+  type NovaPassagemNaoConfirmada,
+  type TipoDia,
+} from './aprendizado.js';
 import { formatTimeHHMM, toBrtParts } from './time.js';
 import type { NovaPassagemRegistrada } from './passagens.js';
 import type { VeiculoFiltrado } from './staleness.js';
@@ -65,6 +72,26 @@ interface ApelidoRow {
   stop_id: string;
   apelido: string;
   atualizado_em_ms: number;
+}
+
+interface EstatisticaFaixaRow {
+  trajeto_id: string;
+  tipo_dia: string;
+  faixa_30min: number;
+  tempo_viagem_mediano_segundos: number;
+  margem_atraso_segundos: number;
+  amostras: number;
+  atualizado_em_ms: number;
+}
+
+interface PassagemAprendizadoRow {
+  horario_previsto_ms: number;
+  horario_real_ms: number;
+  atraso_segundos: number;
+  start_time: string | null;
+  faixa_30min: number;
+  tipo_dia: string;
+  status: string;
 }
 
 function mapTrajeto(row: TrajetoRow): TrajetoMonitorado {
@@ -168,7 +195,9 @@ export class TimeBusRepository {
     }));
   }
 
-  async insertPassagensRegistradas(passagens: NovaPassagemRegistrada[]): Promise<number> {
+  async insertPassagensRegistradas(
+    passagens: Array<NovaPassagemRegistrada | NovaPassagemNaoConfirmada>,
+  ): Promise<number> {
     if (passagens.length === 0) return 0;
 
     const statements = passagens.map((p) =>
@@ -197,6 +226,126 @@ export class TimeBusRepository {
     );
 
     await this.db.batch(statements);
+    return statements.length;
+  }
+
+  async listPassagensParaAprendizado(
+    trajetoId: string,
+    sinceMs: number,
+  ): Promise<AmostraPassagemAprendizado[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT horario_previsto_ms, horario_real_ms, atraso_segundos, start_time,
+                faixa_30min, tipo_dia, status
+         FROM passagens_registradas
+         WHERE trajeto_id = ?
+           AND horario_real_ms >= ?
+           AND status IN ('CONFIRMADO_GPS', 'GPS_PERDIDO')`,
+      )
+      .bind(trajetoId, sinceMs)
+      .all<PassagemAprendizadoRow>();
+
+    return (result.results ?? []).map((row) => ({
+      horarioPrevistoMs: row.horario_previsto_ms,
+      horarioRealMs: row.horario_real_ms,
+      atrasoSegundos: row.atraso_segundos,
+      startTime: row.start_time ?? null,
+      faixa30min: row.faixa_30min,
+      tipoDia: row.tipo_dia as TipoDia,
+      status: row.status as StatusPassagem,
+    }));
+  }
+
+  async listEstatisticasFaixa(trajetoId: string): Promise<Map<string, EstatisticaFaixa>> {
+    const result = await this.db
+      .prepare(
+        `SELECT trajeto_id, tipo_dia, faixa_30min, tempo_viagem_mediano_segundos,
+                margem_atraso_segundos, amostras, atualizado_em_ms
+         FROM estatisticas_faixa
+         WHERE trajeto_id = ?`,
+      )
+      .bind(trajetoId)
+      .all<EstatisticaFaixaRow>();
+
+    const map = new Map<string, EstatisticaFaixa>();
+    for (const row of result.results ?? []) {
+      const tipoDia = row.tipo_dia as TipoDia;
+      map.set(chaveEstatisticaFaixa(tipoDia, row.faixa_30min), {
+        trajetoId: row.trajeto_id,
+        tipoDia,
+        faixa30min: row.faixa_30min,
+        tempoViagemMedianoSegundos: row.tempo_viagem_mediano_segundos,
+        margemAtrasoSegundos: row.margem_atraso_segundos,
+        amostras: row.amostras,
+        atualizadoEmMs: row.atualizado_em_ms,
+      });
+    }
+    return map;
+  }
+
+  async syncEstatisticasFaixaIfChanged(
+    trajetoId: string,
+    stats: EstatisticaFaixa[],
+    nowMs: number,
+  ): Promise<number> {
+    const existing = await this.listEstatisticasFaixa(trajetoId);
+    const statements: D1PreparedStatement[] = [];
+    const currentKeys = new Set<string>();
+
+    for (const s of stats) {
+      const key = chaveEstatisticaFaixa(s.tipoDia, s.faixa30min);
+      currentKeys.add(key);
+      const prev = existing.get(key);
+      if (
+        prev &&
+        prev.tempoViagemMedianoSegundos === s.tempoViagemMedianoSegundos &&
+        prev.margemAtrasoSegundos === s.margemAtrasoSegundos &&
+        prev.amostras === s.amostras
+      ) {
+        continue;
+      }
+
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO estatisticas_faixa (
+              trajeto_id, tipo_dia, faixa_30min, tempo_viagem_mediano_segundos,
+              margem_atraso_segundos, amostras, atualizado_em_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(trajeto_id, tipo_dia, faixa_30min) DO UPDATE SET
+              tempo_viagem_mediano_segundos = excluded.tempo_viagem_mediano_segundos,
+              margem_atraso_segundos = excluded.margem_atraso_segundos,
+              amostras = excluded.amostras,
+              atualizado_em_ms = excluded.atualizado_em_ms`,
+          )
+          .bind(
+            trajetoId,
+            s.tipoDia,
+            s.faixa30min,
+            s.tempoViagemMedianoSegundos,
+            s.margemAtrasoSegundos,
+            s.amostras,
+            nowMs,
+          ),
+      );
+    }
+
+    for (const [key, prev] of existing.entries()) {
+      if (!currentKeys.has(key)) {
+        statements.push(
+          this.db
+            .prepare(
+              `DELETE FROM estatisticas_faixa
+               WHERE trajeto_id = ? AND tipo_dia = ? AND faixa_30min = ?`,
+            )
+            .bind(trajetoId, prev.tipoDia, prev.faixa30min),
+        );
+      }
+    }
+
+    if (statements.length > 0) {
+      await this.db.batch(statements);
+    }
     return statements.length;
   }
 

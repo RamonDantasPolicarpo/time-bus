@@ -1,4 +1,11 @@
 import {
+  chaveEstatisticaFaixa,
+  consolidarEstatisticasFaixa,
+  detectarPassagensNaoConfirmadas,
+  JANELA_APRENDIZADO_MS,
+  type EstatisticaFaixa,
+} from './aprendizado.js';
+import {
   calcularHorariosProgramados,
   calcularPrevisoesTempoReal,
   combinarFilaChegadas,
@@ -7,6 +14,7 @@ import {
   detectarPassagensRegistradas,
   listarPartidasProgramadasDia,
   mapNovaPassagemToDto,
+  type NovaPassagemRegistrada,
 } from './passagens.js';
 import { TimeBusRepository } from './repository.js';
 import { filtrarVeiculosAtivos } from './staleness.js';
@@ -104,6 +112,7 @@ export class TimeBusCollector {
       passagensHoje,
       existingSnapshot,
       estadosAnteriores,
+      estatisticasIniciais,
       inboundData,
     ] = await Promise.all([
       tickCache
@@ -118,6 +127,7 @@ export class TimeBusCollector {
       this.repo.listPassagensHoje(trajeto.id, nowMs),
       this.repo.getSnapshot(trajeto.id),
       this.repo.listEstadosVeiculos(trajeto.id),
+      this.repo.listEstatisticasFaixa(trajeto.id),
       trajeto.inboundTripId
         ? Promise.all([
             tickCache
@@ -150,6 +160,34 @@ export class TimeBusCollector {
       (targetIndex >= 0 ? paradas[targetIndex]?.int : undefined) ?? trajeto.stopOffsetSeconds;
     const partidasDoDia = listarPartidasProgramadasDia(servicos, nowMs, targetOffset);
 
+    let estatisticasPorFaixa: Map<string, EstatisticaFaixa> = estatisticasIniciais;
+    let statsWrites = 0;
+
+    if (estatisticasPorFaixa.size === 0) {
+      const amostras = await this.repo.listPassagensParaAprendizado(
+        trajeto.id,
+        nowMs - JANELA_APRENDIZADO_MS,
+      );
+      if (amostras.length > 0) {
+        const consolidadas = consolidarEstatisticasFaixa(
+          trajeto.id,
+          amostras,
+          targetOffset,
+          nowMs,
+        );
+        if (consolidadas.length > 0) {
+          statsWrites += await this.repo.syncEstatisticasFaixaIfChanged(
+            trajeto.id,
+            consolidadas,
+            nowMs,
+          );
+          estatisticasPorFaixa = new Map(
+            consolidadas.map((s) => [chaveEstatisticaFaixa(s.tipoDia, s.faixa30min), s]),
+          );
+        }
+      }
+    }
+
     const {
       chegadas: tempoReal,
       progressoPrincipal,
@@ -159,11 +197,14 @@ export class TimeBusCollector {
     } = calcularPrevisoesTempoReal(trajeto, paradas, veiculosAtivos, nowMs, {
       estadosAnteriores,
       partidasDoDia,
+      estatisticasPorFaixa,
       inbound,
     });
     const programadas = calcularHorariosProgramados(trajeto, servicos, nowMs, {
       partidasDoDia,
       partidasExcluidas: partidasPareadas,
+      estatisticasPorFaixa,
+      passagensHoje,
     });
     const chegadas = combinarFilaChegadas(tempoReal, programadas);
 
@@ -183,21 +224,56 @@ export class TimeBusCollector {
             nowMs,
           })
         : {
-            novasPassagens: [],
+            novasPassagens: [] as NovaPassagemRegistrada[],
             progressoAposAlvoPorVeiculo: new Map<string, number>(),
             chavesRetidasEmGraca: new Set<string>(),
           };
 
-    const passagensWrites = await this.repo.insertPassagensRegistradas(novasPassagens);
+    const naoConfirmadas = detectarPassagensNaoConfirmadas({
+      trajetoId: trajeto.id,
+      partidasDoDia,
+      partidasPareadas,
+      passagensExistentes: [
+        ...passagensHoje,
+        ...novasPassagens.map(mapNovaPassagemToDto),
+      ],
+      estatisticas: estatisticasPorFaixa,
+      nowMs,
+    });
+
+    const todasNovasPassagens = [...novasPassagens, ...naoConfirmadas];
+    const passagensWrites = await this.repo.insertPassagensRegistradas(todasNovasPassagens);
+
+    if (
+      novasPassagens.some(
+        (p) => p.status === 'CONFIRMADO_GPS' || p.status === 'GPS_PERDIDO',
+      )
+    ) {
+      const amostras = await this.repo.listPassagensParaAprendizado(
+        trajeto.id,
+        nowMs - JANELA_APRENDIZADO_MS,
+      );
+      const consolidadas = consolidarEstatisticasFaixa(
+        trajeto.id,
+        amostras,
+        targetOffset,
+        nowMs,
+      );
+      statsWrites += await this.repo.syncEstatisticasFaixaIfChanged(
+        trajeto.id,
+        consolidadas,
+        nowMs,
+      );
+    }
 
     const hojeDataLocal = toBrtParts(nowMs).dateStr;
     const passagensAtualizadas =
-      novasPassagens.length > 0
+      todasNovasPassagens.length > 0
         ? [
             ...passagensHoje,
-            ...novasPassagens
+            ...todasNovasPassagens
               .filter((p) => p.dataLocal === hojeDataLocal)
-              .map(mapNovaPassagemToDto),
+              .map((p) => mapNovaPassagemToDto(p as NovaPassagemRegistrada)),
           ].sort((a, b) => b.horarioRealEpochMs - a.horarioRealEpochMs)
         : passagensHoje;
 
@@ -261,7 +337,7 @@ export class TimeBusCollector {
 
     return {
       estado,
-      writesD1: passagensWrites + vehicleWrites + (snapshotWrote ? 1 : 0),
+      writesD1: passagensWrites + statsWrites + vehicleWrites + (snapshotWrote ? 1 : 0),
     };
   }
 

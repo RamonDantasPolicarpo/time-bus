@@ -1,3 +1,9 @@
+import {
+  calcularToleranciaSemGpsSegundos,
+  jaPossuiPassagemParaPartida,
+  obterEstatisticaParaPartida,
+  type EstatisticaFaixa,
+} from './aprendizado.js';
 import { formatTimeHHMM, parseDepartureEpochMs } from './time.js';
 import {
   listarPartidasProgramadasDia,
@@ -17,6 +23,7 @@ import type {
   MobilibusService,
   MobilibusStop,
   ParadaTimelineDto,
+  PassagemRegistradaDto,
   ProgressoTrajetoDto,
   TrajetoMonitorado,
 } from './types.js';
@@ -34,6 +41,8 @@ export interface OpcoesHorariosProgramados {
   partidasDoDia?: PartidaProgramada[];
   partidasExcluidas?: Set<string>;
   stopOffsetSeconds?: number;
+  estatisticasPorFaixa?: Map<string, EstatisticaFaixa>;
+  passagensHoje?: PassagemRegistradaDto[];
 }
 
 export function calcularHorariosProgramados(
@@ -53,17 +62,58 @@ export function calcularHorariosProgramados(
   const chegadas: ChegadaDto[] = [];
   for (const partida of partidas) {
     if (opcoes.partidasExcluidas?.has(partida.chave)) continue;
-    if (partida.chegadaPrevistaMs < nowMs) continue;
-    chegadas.push({
-      horarioEpochMs: partida.chegadaPrevistaMs,
-      horarioFormatado: formatTimeHHMM(partida.chegadaPrevistaMs),
-      confianca: 'HORARIO_PROGRAMADO',
-      veiculoId: null,
-      idadeSinalSegundos: null,
-      horarioProgramadoFormatado: formatTimeHHMM(partida.chegadaPrevistaMs),
-      horarioRealistaFormatado: null,
-      atrasoMinutos: null,
-    });
+
+    const bucket = obterEstatisticaParaPartida(
+      partida.chegadaPrevistaMs,
+      opcoes.estatisticasPorFaixa,
+    );
+    const realistaMs = bucket
+      ? partida.partidaEpochMs + bucket.tempoViagemMedianoSegundos * 1000
+      : null;
+    const referenciaMs = realistaMs ?? partida.chegadaPrevistaMs;
+    const horarioProgramadoFormatado = formatTimeHHMM(partida.chegadaPrevistaMs);
+    const horarioRealistaFormatado =
+      realistaMs !== null ? formatTimeHHMM(realistaMs) : null;
+    const atrasoMinutos =
+      realistaMs !== null
+        ? Math.round((realistaMs - partida.chegadaPrevistaMs) / 60_000)
+        : null;
+
+    if (referenciaMs >= nowMs) {
+      chegadas.push({
+        horarioEpochMs: referenciaMs,
+        horarioFormatado: formatTimeHHMM(referenciaMs),
+        confianca: 'HORARIO_PROGRAMADO',
+        veiculoId: null,
+        idadeSinalSegundos: null,
+        horarioProgramadoFormatado,
+        horarioRealistaFormatado,
+        atrasoMinutos,
+      });
+      continue;
+    }
+
+    if (
+      opcoes.passagensHoje &&
+      jaPossuiPassagemParaPartida(partida, opcoes.passagensHoje)
+    ) {
+      continue;
+    }
+
+    const toleranciaMs =
+      calcularToleranciaSemGpsSegundos(bucket?.margemAtrasoSegundos) * 1000;
+    if (nowMs - referenciaMs <= toleranciaMs) {
+      chegadas.push({
+        horarioEpochMs: Math.max(nowMs, referenciaMs),
+        horarioFormatado: formatTimeHHMM(referenciaMs),
+        confianca: 'ESTIMADO_SEM_GPS',
+        veiculoId: null,
+        idadeSinalSegundos: null,
+        horarioProgramadoFormatado,
+        horarioRealistaFormatado,
+        atrasoMinutos,
+      });
+    }
   }
 
   return chegadas.sort((a, b) => a.horarioEpochMs - b.horarioEpochMs);
@@ -72,6 +122,7 @@ export function calcularHorariosProgramados(
 export interface OpcoesPrevisaoTempoReal {
   estadosAnteriores?: Map<string, EstadoVeiculoPersistido>;
   partidasDoDia?: PartidaProgramada[];
+  estatisticasPorFaixa?: Map<string, EstatisticaFaixa>;
   inbound?: {
     paradas: MobilibusStop[];
     veiculos: VeiculoFiltrado[];
@@ -134,21 +185,34 @@ export function calcularPrevisoesTempoReal(
     const arrivalMs = nowMs + r.tempoRestanteSegundos * 1000;
     const matched = matchesPorVeiculo.get(r.veiculo.veiculoKey);
 
+    let partidaTerminalMs: number | null = null;
     let programadoMs: number | null = null;
-    let atrasoMinutos: number | null = null;
 
     if (matched) {
+      partidaTerminalMs = matched.partidaEpochMs;
       programadoMs = matched.chegadaPrevistaMs;
-      atrasoMinutos = Math.round((arrivalMs - matched.chegadaPrevistaMs) / 60_000);
-    } else if (r.origem === 'PRINCIPAL') {
-      programadoMs = r.veiculo.raw.startTime
-        ? parseDepartureEpochMs(r.veiculo.raw.startTime, nowMs, targetOffset)
-        : null;
-      atrasoMinutos =
-        typeof r.veiculo.raw.delay === 'number' && Math.abs(r.veiculo.raw.delay) >= 120
-          ? Math.trunc(r.veiculo.raw.delay / 60)
-          : null;
+    } else if (r.origem === 'PRINCIPAL' && r.veiculo.raw.startTime) {
+      let depMs = parseDepartureEpochMs(r.veiculo.raw.startTime, nowMs, 0);
+      if (depMs !== null && depMs > nowMs + 6 * 3600_000) {
+        depMs -= 24 * 3600_000;
+      }
+      partidaTerminalMs = depMs;
+      programadoMs = depMs !== null ? depMs + targetOffset * 1000 : null;
     }
+
+    const bucket =
+      programadoMs !== null
+        ? obterEstatisticaParaPartida(programadoMs, opcoes.estatisticasPorFaixa)
+        : undefined;
+    const realistaMs =
+      bucket && partidaTerminalMs !== null
+        ? partidaTerminalMs + bucket.tempoViagemMedianoSegundos * 1000
+        : null;
+    const referenciaAtrasoMs = realistaMs ?? programadoMs;
+    const atrasoMinutos =
+      referenciaAtrasoMs !== null
+        ? Math.round((arrivalMs - referenciaAtrasoMs) / 60_000)
+        : null;
 
     return {
       horarioEpochMs: arrivalMs,
@@ -157,7 +221,7 @@ export function calcularPrevisoesTempoReal(
       veiculoId: r.veiculo.veiculoKey,
       idadeSinalSegundos: r.veiculo.idadeSinalSegundos,
       horarioProgramadoFormatado: programadoMs ? formatTimeHHMM(programadoMs) : null,
-      horarioRealistaFormatado: null,
+      horarioRealistaFormatado: realistaMs ? formatTimeHHMM(realistaMs) : null,
       atrasoMinutos,
     };
   });

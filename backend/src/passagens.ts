@@ -1,3 +1,4 @@
+import { classificarTipoDia, type TipoDia } from './aprendizado.js';
 import { LIMITE_SINAL_FRACO_SEGUNDOS, type VeiculoFiltrado } from './staleness.js';
 import { formatTimeHHMM, pad2, parseDepartureEpochMs, toBrtParts } from './time.js';
 import {
@@ -14,7 +15,7 @@ import type {
   TrajetoMonitorado,
 } from './types.js';
 
-export type TipoDia = 'DIA_UTIL' | 'SABADO' | 'DOMINGO_FERIADO';
+export { classificarTipoDia, type TipoDia };
 
 export const TOLERANCIA_MATCH_SEM_START_TIME_MS = 15 * 60_000;
 export const TOLERANCIA_MATCH_START_TIME_MS = 2 * 60_000;
@@ -78,16 +79,6 @@ export function normalizarHorarioHHMM(raw: string | null | undefined): string | 
 export function calcularFaixa30Min(epochMs: number): number {
   const { hour, minute } = toBrtParts(epochMs);
   return hour * 2 + Math.floor(minute / 30);
-}
-
-/**
- * Classifica o tipo de dia em BRT para agrupamento histórico (#7).
- */
-export function classificarTipoDia(epochMs: number): TipoDia {
-  const { dayOfWeek } = toBrtParts(epochMs);
-  if (dayOfWeek === 0) return 'DOMINGO_FERIADO';
-  if (dayOfWeek === 6) return 'SABADO';
-  return 'DIA_UTIL';
 }
 
 /**

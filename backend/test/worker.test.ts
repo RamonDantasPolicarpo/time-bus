@@ -222,7 +222,9 @@ describe('Time Bus Worker + D1 boundary (#2)', () => {
       { vehicleId: 'v1', lat: -15.82, lng: -48.05, seq: 2, positionTime: '07:09:45' },
     ]);
     await app.scheduled(null, env);
+    // 4 trajetos iniciais: 3gq4a (compartilhado), 3gq7a, 3gq79 (inbound) e 3gpmn
     expect(mobilibus.vehicleCalls).toHaveLength(4);
+    expect(mobilibus.vehicleCalls).toContain('3gq79');
     expect(d1.writeCount).toBeGreaterThan(0);
 
     // Nova execução no mesmo instante com dados idênticos: 0 escritas no D1

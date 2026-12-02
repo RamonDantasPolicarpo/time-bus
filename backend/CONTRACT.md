@@ -71,6 +71,104 @@ Todas as rotas `/v1/*` exigem o header `X-App-Key` com valor igual ao segredo `A
 - `NivelConfianca`: `"AO_VIVO"` | `"SINAL_FRACO"` | `"ESTIMADO_SEM_GPS"` | `"HORARIO_PROGRAMADO"`
 - `StatusPassagem`: `"CONFIRMADO_GPS"` | `"GPS_PERDIDO"` | `"NAO_CONFIRMADO"`
 
+## `GET /v1/trajetos`
+
+Lista todos os **Trajetos Monitorados** ativos no D1 (já com `apelidoParada` associado via `apelidos_parada`).
+
+- **Resposta `200 OK`:** `{ "trajetos": TrajetoMonitorado[] }`
+
+## `POST /v1/trajetos`
+
+Cria (ou reativa, se anteriormente removido) um **Trajeto Monitorado** no D1.
+
+- **Payload JSON:**
+  ```json
+  {
+    "id": "0110_rodoviaria",
+    "linha": "0.110",
+    "sentido": "Rodoviária do Plano Piloto",
+    "paradaNome": "EPNB - Taguatinga Centro",
+    "paradaCurta": "Taguatinga Centro",
+    "routeId": "r110",
+    "tripId": "t110a",
+    "directionId": 0,
+    "stopId": "s110",
+    "stopOffsetSeconds": 900,
+    "inboundTripId": null
+  }
+  ```
+  - Campos opcionais: `id` (gerado automaticamente se omitido), `paradaCurta` (usa `paradaNome` se omitido), `stopOffsetSeconds` (padrão `0`), `inboundTripId` (padrão `null`).
+- **Respostas:** `201 Created` (`TrajetoMonitorado`), `400 Bad Request` (payload inválido), `409 Conflict` (`id` já ativo).
+
+## `PUT /v1/trajetos/:id`
+
+Atualiza parcialmente ou integralmente um **Trajeto Monitorado** ativo e invalida seu snapshot em cache.
+
+- **Respostas:** `200 OK` (`TrajetoMonitorado`), `400 Bad Request`, `404 Not Found`.
+
+## `DELETE /v1/trajetos/:id`
+
+Desativa logicamente (`ativo = 0`) um **Trajeto Monitorado**, preservando o histórico de passagens registradas.
+
+- **Respostas:** `200 OK` (`{ "id": string, "deleted": true }`), `404 Not Found`.
+
+## `GET /v1/apelidos`
+
+Lista todos os **Apelidos de Parada** cadastrados.
+
+- **Resposta `200 OK`:** `{ "apelidos": [{ "stopId": string, "apelido": string, "atualizadoEmMs": number }] }`
+
+## `PUT /v1/apelidos/:stopId`
+
+Cria ou atualiza o **Apelido de Parada** para `stopId`.
+
+- **Payload JSON:** `{ "apelido": "Shopping" }`
+- **Respostas:** `200 OK` (`{ "stopId": string, "apelido": string, "atualizadoEmMs": number }`), `400 Bad Request`.
+
+## `DELETE /v1/apelidos/:stopId`
+
+Remove o **Apelido de Parada** de `stopId`.
+
+- **Respostas:** `200 OK` (`{ "stopId": string, "deleted": true }`), `404 Not Found`.
+
+## `GET /v1/descoberta/linhas?q=<termo>`
+
+Proxy autenticado de busca de **Linhas** na Mobilibus (projeto DF `3c189`).
+
+- **Query obrigatória:** `q` (código ou descrição da linha).
+- **Respostas:** `200 OK` (`{ "linhas": [{ "routeId": string, "linha": string, "descricao": string }] }`), `400 Bad Request`, `502 Bad Gateway`.
+
+## `GET /v1/descoberta/sentidos?routeId=<id>`
+
+Proxy autenticado que consulta **Sentidos** e **Paradas** de uma Linha via Mobilibus (`timetable` + `trip-details`), já enriquecendo as paradas com `apelidoParada` salvo no D1.
+
+- **Query obrigatória:** `routeId`.
+- **Respostas:** `200 OK`:
+  ```json
+  {
+    "routeId": "ktsd",
+    "linha": "0.053",
+    "sentidos": [
+      {
+        "directionId": 0,
+        "sentido": "Samambaia Sul",
+        "tripId": "3gq4a",
+        "paradas": [
+          {
+            "stopId": "kpj8k",
+            "nome": "Hélio Prates • CFAP",
+            "apelidoParada": null,
+            "lat": -15.8,
+            "lng": -48.03,
+            "stopOffsetSeconds": 1981
+          }
+        ]
+      }
+    ]
+  }
+  ```
+  - Erros: `400 Bad Request`, `502 Bad Gateway`.
+
 ## `GET /health`
 
 Rota pública leve para verificação de vida do Worker (`200 OK` `{ "status": "ok" }`).

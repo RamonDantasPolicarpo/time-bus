@@ -24,6 +24,50 @@ export interface TrajetoMonitorado {
   inboundTripId: string | null;
 }
 
+export interface CreateTrajetoInput {
+  id?: string;
+  linha: string;
+  sentido: string;
+  paradaNome: string;
+  paradaCurta: string;
+  routeId: string;
+  tripId: string;
+  directionId: number;
+  stopId: string;
+  stopOffsetSeconds: number;
+  inboundTripId: string | null;
+}
+
+export type UpdateTrajetoInput = Partial<Omit<CreateTrajetoInput, 'id'>>;
+
+export interface ApelidoParada {
+  stopId: string;
+  apelido: string;
+  atualizadoEmMs: number;
+}
+
+export interface DescobertaLinhaDto {
+  routeId: string;
+  linha: string;
+  descricao: string;
+}
+
+export interface DescobertaParadaDto {
+  stopId: string;
+  nome: string;
+  apelidoParada: string | null;
+  lat: number;
+  lng: number;
+  stopOffsetSeconds: number;
+}
+
+export interface DescobertaSentidoDto {
+  directionId: number;
+  sentido: string;
+  tripId: string | null;
+  paradas: DescobertaParadaDto[];
+}
+
 export interface ChegadaDto {
   horarioEpochMs: number;
   horarioFormatado: string;
@@ -90,8 +134,15 @@ export interface MobilibusService {
 
 export interface MobilibusDirection {
   directionId: number;
+  tripId?: string;
   desc?: string;
   services: MobilibusService[];
+}
+
+export interface MobilibusRoute {
+  routeId: string;
+  shortName: string;
+  longName?: string;
 }
 
 export interface MobilibusTimetableResponse {
@@ -130,6 +181,7 @@ export interface MobilibusClient {
   getTimetable(routeId: string): Promise<MobilibusTimetableResponse>;
   getTripDetails(tripId: string): Promise<MobilibusTripDetailsResponse>;
   getVehicles(tripId: string): Promise<MobilibusVehicle[]>;
+  searchRoutes?(query: string): Promise<MobilibusRoute[]>;
 }
 
 export interface Clock {

@@ -1,6 +1,7 @@
 import { TimeBusCollector } from './collector.js';
 import { HttpMobilibusClient } from './mobilibus.js';
 import { TimeBusRepository } from './repository.js';
+import { handleTrajetosRoutes } from './routes/trajetos.js';
 import type { Clock, Env, MobilibusClient } from './types.js';
 
 export interface WorkerDeps {
@@ -67,6 +68,17 @@ export function createWorkerApp(deps: WorkerDeps = {}) {
           trajetos.map((t) => collector.obterEstadoTrajeto(t, nowMs)),
         );
         return jsonResponse({ trajetos: estados, atualizadoEmMs: nowMs }, 200);
+      }
+
+      const trajetosResponse = await handleTrajetosRoutes(
+        request,
+        url,
+        new TimeBusRepository(env.DB),
+        mobilibus,
+        clock.nowMs(),
+      );
+      if (trajetosResponse) {
+        return trajetosResponse;
       }
 
       return jsonResponse({ error: 'Rota não encontrada' }, 404);

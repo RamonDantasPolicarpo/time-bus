@@ -1,10 +1,14 @@
 import { formatTimeHHMM, toBrtParts } from './time.js';
 import type { VeiculoFiltrado } from './staleness.js';
+import type { EstadoVeiculoPersistido } from './tracking.js';
 import type {
+  ApelidoParada,
+  CreateTrajetoInput,
   EstadoTrajetoDto,
   PassagemRegistradaDto,
   StatusPassagem,
   TrajetoMonitorado,
+  UpdateTrajetoInput,
 } from './types.js';
 
 interface TrajetoRow {
@@ -35,6 +39,17 @@ interface EstadoVeiculoFingerprintRow {
   fingerprint: string;
 }
 
+interface EstadoVeiculoRow {
+  veiculo_key: string;
+  lat: number;
+  lng: number;
+  seq: number | null;
+  progresso_metros: number | null;
+  velocidade_mps: number | null;
+  ultimo_ping_ms: number;
+  atualizado_em_ms: number;
+}
+
 interface PassagemRow {
   id: string;
   horario_previsto_ms: number;
@@ -42,6 +57,12 @@ interface PassagemRow {
   atraso_segundos: number;
   status: string;
   veiculo_key: string | null;
+}
+
+interface ApelidoRow {
+  stop_id: string;
+  apelido: string;
+  atualizado_em_ms: number;
 }
 
 function mapTrajeto(row: TrajetoRow): TrajetoMonitorado {
@@ -145,6 +166,35 @@ export class TimeBusRepository {
     }));
   }
 
+  async listEstadosVeiculos(
+    trajetoId: string,
+  ): Promise<Map<string, EstadoVeiculoPersistido>> {
+    const result = await this.db
+      .prepare(
+        `SELECT veiculo_key, lat, lng, seq, progresso_metros, velocidade_mps,
+                ultimo_ping_ms, atualizado_em_ms
+         FROM estado_veiculos
+         WHERE trajeto_id = ?`,
+      )
+      .bind(trajetoId)
+      .all<EstadoVeiculoRow>();
+
+    const map = new Map<string, EstadoVeiculoPersistido>();
+    for (const row of result.results ?? []) {
+      map.set(row.veiculo_key, {
+        veiculoKey: row.veiculo_key,
+        lat: row.lat,
+        lng: row.lng,
+        seq: row.seq ?? null,
+        progressoMetros: row.progresso_metros ?? null,
+        velocidadeMps: row.velocidade_mps ?? null,
+        ultimoPingMs: row.ultimo_ping_ms,
+        atualizadoEmMs: row.atualizado_em_ms,
+      });
+    }
+    return map;
+  }
+
   /**
    * Persiste apenas mudanças reais de estado dos veículos (insert/update/delete),
    * poupando o limite diário de escritas do D1 Free.
@@ -153,6 +203,7 @@ export class TimeBusRepository {
     trajetoId: string,
     veiculos: VeiculoFiltrado[],
     nowMs: number,
+    metricasPorVeiculo?: Map<string, { progressoMetros: number; velocidadeMps: number | null }>,
   ): Promise<number> {
     const existing = await this.db
       .prepare(
@@ -173,7 +224,14 @@ export class TimeBusRepository {
 
     for (const v of veiculos) {
       currentKeys.add(v.veiculoKey);
-      const fingerprint = `${v.raw.lat.toFixed(5)}|${v.raw.lng.toFixed(5)}|${v.raw.seq ?? ''}|${v.raw.positionTime ?? ''}|${v.confianca}`;
+      const metricas = metricasPorVeiculo?.get(v.veiculoKey);
+      const progressoMetros =
+        metricas !== undefined ? Math.round(metricas.progressoMetros * 10) / 10 : null;
+      const velocidadeMps =
+        metricas !== undefined && metricas.velocidadeMps !== null
+          ? Math.round(metricas.velocidadeMps * 100) / 100
+          : null;
+      const fingerprint = `${v.raw.lat.toFixed(5)}|${v.raw.lng.toFixed(5)}|${v.raw.seq ?? ''}|${v.raw.positionTime ?? ''}|${v.confianca}|${progressoMetros !== null ? Math.round(progressoMetros) : ''}|${velocidadeMps !== null ? velocidadeMps.toFixed(1) : ''}`;
       if (existingMap.get(v.veiculoKey) === fingerprint) continue;
 
       statements.push(
@@ -183,7 +241,7 @@ export class TimeBusRepository {
               trajeto_id, veiculo_key, vehicle_id_raw, lat, lng, seq,
               start_time, position_time, delay_segundos, progresso_metros, velocidade_mps,
               confianca, idade_sinal_segundos, ultimo_ping_ms, atualizado_em_ms, fingerprint
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(trajeto_id, veiculo_key) DO UPDATE SET
               vehicle_id_raw = excluded.vehicle_id_raw,
               lat = excluded.lat,
@@ -192,6 +250,8 @@ export class TimeBusRepository {
               start_time = excluded.start_time,
               position_time = excluded.position_time,
               delay_segundos = excluded.delay_segundos,
+              progresso_metros = excluded.progresso_metros,
+              velocidade_mps = excluded.velocidade_mps,
               confianca = excluded.confianca,
               idade_sinal_segundos = excluded.idade_sinal_segundos,
               ultimo_ping_ms = excluded.ultimo_ping_ms,
@@ -208,6 +268,8 @@ export class TimeBusRepository {
             v.raw.startTime ?? null,
             v.raw.positionTime ?? null,
             v.raw.delay ?? null,
+            progressoMetros,
+            velocidadeMps,
             v.confianca,
             v.idadeSinalSegundos,
             v.ultimoPingMs,
@@ -262,5 +324,166 @@ export class TimeBusRepository {
       .bind(trajetoId, JSON.stringify(payload), fingerprint, nowMs, nowMs)
       .run();
     return true;
+  }
+
+  async createTrajeto(
+    id: string,
+    input: CreateTrajetoInput,
+    nowMs: number,
+  ): Promise<TrajetoMonitorado | 'CONFLICT'> {
+    const existing = await this.db
+      .prepare(`SELECT ativo FROM trajetos_monitorados WHERE id = ?`)
+      .bind(id)
+      .first<{ ativo: number }>();
+
+    if (existing && existing.ativo === 1) {
+      return 'CONFLICT';
+    }
+
+    if (existing) {
+      await this.db.batch([
+        this.db
+          .prepare(
+            `UPDATE trajetos_monitorados
+             SET linha = ?, sentido = ?, parada_nome = ?, parada_curta = ?,
+                 route_id = ?, trip_id = ?, direction_id = ?, stop_id = ?,
+                 stop_offset_seconds = ?, inbound_trip_id = ?,
+                 ativo = 1, atualizado_em_ms = ?
+             WHERE id = ?`,
+          )
+          .bind(
+            input.linha,
+            input.sentido,
+            input.paradaNome,
+            input.paradaCurta,
+            input.routeId,
+            input.tripId,
+            input.directionId,
+            input.stopId,
+            input.stopOffsetSeconds,
+            input.inboundTripId,
+            nowMs,
+            id,
+          ),
+        this.db.prepare(`DELETE FROM snapshots_trajeto WHERE trajeto_id = ?`).bind(id),
+      ]);
+    } else {
+      await this.db
+        .prepare(
+          `INSERT INTO trajetos_monitorados (
+            id, linha, sentido, parada_nome, parada_curta,
+            route_id, trip_id, direction_id, stop_id, stop_offset_seconds,
+            inbound_trip_id, ativo, criado_em_ms, atualizado_em_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        )
+        .bind(
+          id,
+          input.linha,
+          input.sentido,
+          input.paradaNome,
+          input.paradaCurta,
+          input.routeId,
+          input.tripId,
+          input.directionId,
+          input.stopId,
+          input.stopOffsetSeconds,
+          input.inboundTripId,
+          nowMs,
+          nowMs,
+        )
+        .run();
+    }
+
+    const created = await this.getTrajetoAtivoById(id);
+    if (!created) {
+      throw new Error(`Falha ao recarregar trajeto '${id}' após criação`);
+    }
+    return created;
+  }
+
+  async updateTrajeto(
+    id: string,
+    patch: UpdateTrajetoInput,
+    nowMs: number,
+  ): Promise<TrajetoMonitorado | null> {
+    const existing = await this.getTrajetoAtivoById(id);
+    if (!existing) return null;
+
+    await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE trajetos_monitorados
+           SET linha = ?, sentido = ?, parada_nome = ?, parada_curta = ?,
+               route_id = ?, trip_id = ?, direction_id = ?, stop_id = ?,
+               stop_offset_seconds = ?, inbound_trip_id = ?, atualizado_em_ms = ?
+           WHERE id = ? AND ativo = 1`,
+        )
+        .bind(
+          patch.linha ?? existing.linha,
+          patch.sentido ?? existing.sentido,
+          patch.paradaNome ?? existing.paradaNome,
+          patch.paradaCurta ?? existing.paradaCurta,
+          patch.routeId ?? existing.routeId,
+          patch.tripId ?? existing.tripId,
+          patch.directionId ?? existing.directionId,
+          patch.stopId ?? existing.stopId,
+          patch.stopOffsetSeconds ?? existing.stopOffsetSeconds,
+          patch.inboundTripId !== undefined ? patch.inboundTripId : existing.inboundTripId,
+          nowMs,
+          id,
+        ),
+      this.db.prepare(`DELETE FROM snapshots_trajeto WHERE trajeto_id = ?`).bind(id),
+    ]);
+
+    return this.getTrajetoAtivoById(id);
+  }
+
+  async softDeleteTrajeto(id: string, nowMs: number): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE trajetos_monitorados
+         SET ativo = 0, atualizado_em_ms = ?
+         WHERE id = ? AND ativo = 1`,
+      )
+      .bind(nowMs, id)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+
+  async listApelidos(): Promise<ApelidoParada[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT stop_id, apelido, atualizado_em_ms
+         FROM apelidos_parada
+         ORDER BY stop_id ASC`,
+      )
+      .all<ApelidoRow>();
+    return (result.results ?? []).map((row) => ({
+      stopId: row.stop_id,
+      apelido: row.apelido,
+      atualizadoEmMs: row.atualizado_em_ms,
+    }));
+  }
+
+  async upsertApelido(stopId: string, apelido: string, nowMs: number): Promise<ApelidoParada> {
+    await this.db
+      .prepare(
+        `INSERT INTO apelidos_parada (stop_id, apelido, atualizado_em_ms)
+         VALUES (?, ?, ?)
+         ON CONFLICT(stop_id) DO UPDATE SET
+           apelido = excluded.apelido,
+           atualizado_em_ms = excluded.atualizado_em_ms`,
+      )
+      .bind(stopId, apelido, nowMs)
+      .run();
+    return { stopId, apelido, atualizadoEmMs: nowMs };
+  }
+
+  async deleteApelido(stopId: string): Promise<boolean> {
+    const res = await this.db
+      .prepare(`DELETE FROM apelidos_parada WHERE stop_id = ?`)
+      .bind(stopId)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
 }

@@ -17,13 +17,41 @@ data class TrajetoMonitorado(
     val directionId: Int,
     val stopId: String,
     val stopOffsetSeconds: Int,
-    val inboundTripId: String? = null
+    val inboundTripId: String? = null,
+    val apelidoParada: String? = null
 )
 
 enum class FonteHorario {
     TEMPO_REAL,
     PROGRAMADO
 }
+
+@Serializable
+enum class NivelConfianca {
+    AO_VIVO,
+    SINAL_FRACO,
+    ESTIMADO_SEM_GPS,
+    HORARIO_PROGRAMADO
+}
+
+@Serializable
+enum class StatusPassagem {
+    CONFIRMADO_GPS,
+    GPS_PERDIDO,
+    NAO_CONFIRMADO
+}
+
+@Serializable
+data class PassagemRegistrada(
+    val id: String,
+    val horarioPrevistoEpochMs: Long,
+    val horarioPrevistoFormatado: String,
+    val horarioRealEpochMs: Long? = null,
+    val horarioRealFormatado: String? = null,
+    val atrasoMinutos: Int? = null,
+    val status: StatusPassagem = StatusPassagem.NAO_CONFIRMADO,
+    val veiculoId: String? = null
+)
 
 @Serializable
 data class ChegadaOnibus(
@@ -33,7 +61,14 @@ data class ChegadaOnibus(
     val veiculoId: String? = null,
     val passou: Boolean = false,
     val horarioProgramadoFormatado: String? = null,
-    val atrasoMinutos: Int? = null
+    val atrasoMinutos: Int? = null,
+    val confianca: NivelConfianca = if (fonte == FonteHorario.TEMPO_REAL) {
+        NivelConfianca.AO_VIVO
+    } else {
+        NivelConfianca.HORARIO_PROGRAMADO
+    },
+    val idadeSinalSegundos: Int? = null,
+    val horarioRealistaFormatado: String? = null
 ) {
     fun minutosRestantes(nowMs: Long = System.currentTimeMillis()): Long {
         val remMs = (horarioEpochMs - nowMs).coerceAtLeast(0L)
@@ -69,7 +104,9 @@ data class EstadoTrajeto(
     val gradeProgramada: List<ChegadaOnibus> = emptyList(),
     val progresso: ProgressoTrajeto? = null,
     val atualizadoEmMs: Long = 0L,
-    val erro: String? = null
+    val erro: String? = null,
+    val passagensHoje: List<PassagemRegistrada> = emptyList(),
+    val idadeSnapshotSegundos: Int? = null
 )
 
 /**

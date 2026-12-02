@@ -8,15 +8,21 @@ import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class MobilibusApiClient {
+interface MobilibusDataSource {
+    suspend fun getTimetable(routeId: String): TimetableResponseDto
+    suspend fun getTripDetails(tripId: String): TripDetailsResponseDto
+    suspend fun getVehicles(tripId: String): List<VehicleDto>
+}
 
-    suspend fun getTimetable(routeId: String): TimetableResponseDto =
+class MobilibusApiClient : MobilibusDataSource {
+
+    override suspend fun getTimetable(routeId: String): TimetableResponseDto =
         fetchJson("$BASE_URL/timetable?v=2&route_hash=$routeId")
 
-    suspend fun getTripDetails(tripId: String): TripDetailsResponseDto =
+    override suspend fun getTripDetails(tripId: String): TripDetailsResponseDto =
         fetchJson("$BASE_URL/trip-details?v=2&trip_hash=$tripId")
 
-    suspend fun getVehicles(tripId: String): List<VehicleDto> =
+    override suspend fun getVehicles(tripId: String): List<VehicleDto> =
         fetchJson("$BASE_URL/vehicles?trip_hash=$tripId")
 
     private suspend inline fun <reified T> fetchJson(urlString: String): T =

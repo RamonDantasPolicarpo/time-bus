@@ -71,10 +71,13 @@ class BusUpdateWorker(
                 BusWidgetProvider.renderWidget(context, manager, widgetId, estado)
             }
 
-            // Se Modo Rápido ativo: 30s; na madrugada (00:30-04:30) poupa bateria; senão Standby: 4 min
-            if (prefs.isInHighFrequencyMode()) {
+            // Se Modo Rápido ativo: 30s; na madrugada (00:30–04:30) pausa mas garante despertar às 04:30; senão Standby: 4 min
+            val nowMs = System.currentTimeMillis()
+            if (prefs.isInHighFrequencyMode(nowMs)) {
                 scheduleNextAlarm(context, FAST_MODE_INTERVAL_MS)
-            } else if (!prefs.isMadrugada()) {
+            } else if (prefs.isMadrugada(nowMs)) {
+                scheduleAlarmAt(context, RotinaPreferences.nextMorningWakeupMs(nowMs))
+            } else {
                 scheduleNextAlarm(context, STANDBY_INTERVAL_MS)
             }
         }
@@ -107,6 +110,10 @@ class BusUpdateWorker(
         }
 
         fun scheduleNextAlarm(context: Context, delayMs: Long) {
+            scheduleAlarmAt(context, System.currentTimeMillis() + delayMs)
+        }
+
+        fun scheduleAlarmAt(context: Context, triggerAtMs: Long) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, BusWidgetProvider::class.java).apply {
                 action = BusWidgetProvider.ACTION_ALARM_REFRESH
@@ -117,7 +124,6 @@ class BusUpdateWorker(
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val triggerAtMs = System.currentTimeMillis() + delayMs
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                 alarmManager.canScheduleExactAlarms()
             if (canExact) {

@@ -48,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +79,13 @@ import com.timebus.df.domain.TrajetoMonitorado
 import com.timebus.df.widget.BusWidgetProvider
 import com.timebus.df.worker.BusUpdateWorker
 import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val FOREGROUND_POLLING_MS = 15_000L
+private const val COUNTDOWN_TICK_MS = 5_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,6 +116,8 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     var showPast by remember { mutableStateOf(false) }
     var showTimeline by remember { mutableStateOf(false) }
     var rotinas by remember { mutableStateOf(prefs.getRotinas()) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
 
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -120,34 +129,85 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                batteryOptimized = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
-                exactAlarmMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    batteryOptimized = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
+                    exactAlarmMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()
+                    nowMs = System.currentTimeMillis()
+                    isResumed = true
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isResumed = false
+                    refreshJob?.cancel()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            refreshJob?.cancel()
+        }
     }
 
-    fun recarregar(trajeto: TrajetoMonitorado, modoRapido: Boolean = false) {
-        scope.launch {
+    fun recarregar(
+        trajeto: TrajetoMonitorado,
+        modoRapido: Boolean = false,
+        resetToCache: Boolean = false
+    ) {
+        refreshJob?.cancel()
+        val job = scope.launch {
             carregando = true
-            estado = repo.getCachedSnapshot(trajeto.id) ?: EstadoTrajeto(trajeto)
-            if (modoRapido) {
-                prefs.ativarModoRapido()
-                BusUpdateWorker.enqueueImmediate(context)
+            try {
+                if (resetToCache) {
+                    estado = repo.getCachedSnapshotSafe(trajeto.id) ?: EstadoTrajeto(trajeto)
+                }
+                if (modoRapido) {
+                    prefs.ativarModoRapido()
+                    BusUpdateWorker.enqueueImmediate(context)
+                }
+                val atualizado = repo.atualizarTrajeto(trajeto)
+                if (selected.id == trajeto.id) {
+                    estado = atualizado
+                    nowMs = System.currentTimeMillis()
+                }
+            } finally {
+                if (refreshJob == coroutineContext[Job]) {
+                    carregando = false
+                }
             }
-            estado = repo.atualizarTrajeto(trajeto)
-            carregando = false
         }
+        refreshJob = job
     }
 
     LaunchedEffect(selected.id) {
         showPast = false
         showTimeline = false
-        recarregar(selected)
+    }
+
+    // Refresh imediato no ON_RESUME / troca de trajeto + polling automático a cada 15s em primeiro plano
+    LaunchedEffect(selected.id, isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        recarregar(selected, resetToCache = estado.trajeto.id != selected.id)
+        while (isActive) {
+            delay(FOREGROUND_POLLING_MS)
+            recarregar(selected, resetToCache = false)
+        }
+    }
+
+    // Ticker de contagem regressiva ao vivo para atualizar minutos restantes sem toque manual
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        while (isActive) {
+            nowMs = System.currentTimeMillis()
+            delay(COUNTDOWN_TICK_MS)
+        }
     }
 
     Scaffold(
@@ -306,6 +366,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                 item(key = "hero_card") {
                     HeroCard(
                         estado = estado,
+                        nowMs = nowMs,
                         colors = colors,
                         showTimeline = showTimeline,
                         onToggleTimeline = { showTimeline = !showTimeline }
@@ -339,6 +400,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                     ) { chegada ->
                         ArrivalRow(
                             chegada = chegada,
+                            nowMs = nowMs,
                             isProximo = chegada == estado.proximo,
                             colors = colors
                         )
@@ -387,6 +449,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                         ) { chegada ->
                             ArrivalRow(
                                 chegada = chegada,
+                                nowMs = nowMs,
                                 isProximo = false,
                                 colors = colors
                             )
@@ -400,6 +463,7 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
                 ) { chegada ->
                     ArrivalRow(
                         chegada = chegada,
+                        nowMs = nowMs,
                         isProximo = estado.veiculosTempoReal.isEmpty() && chegada == estado.proximo,
                         colors = colors
                     )
@@ -439,11 +503,11 @@ private fun TimeBusScreen(initialTrajetoId: String?) {
 @Composable
 private fun HeroCard(
     estado: EstadoTrajeto,
+    nowMs: Long,
     colors: TimeBusColors,
     showTimeline: Boolean,
     onToggleTimeline: () -> Unit
 ) {
-    val nowMs = System.currentTimeMillis()
     val proximo = estado.proximo
 
     Card(
@@ -694,10 +758,10 @@ private fun SourceBadge(fonte: FonteHorario?, colors: TimeBusColors) {
 @Composable
 private fun ArrivalRow(
     chegada: ChegadaOnibus,
+    nowMs: Long,
     isProximo: Boolean,
     colors: TimeBusColors
 ) {
-    val nowMs = System.currentTimeMillis()
     val min = chegada.minutosRestantes(nowMs)
     val accent = if (isProximo) SemanticColors.proximityColor(min, colors.isDark) else colors.textPrimary
 

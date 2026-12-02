@@ -1,9 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun localConfigValue(key: String): String =
+    (localProperties.getProperty(key) ?: "")
+        .trim()
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
 
 android {
     namespace = "com.timebus.df"
@@ -15,6 +30,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        buildConfigField("String", "CLOUD_BASE_URL", "\"${localConfigValue("CLOUD_BASE_URL")}\"")
+        buildConfigField("String", "CLOUD_APP_KEY", "\"${localConfigValue("CLOUD_APP_KEY")}\"")
     }
 
     buildTypes {
@@ -39,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

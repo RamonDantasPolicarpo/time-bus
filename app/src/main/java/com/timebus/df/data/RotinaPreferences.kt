@@ -54,15 +54,39 @@ class RotinaPreferences(context: Context) {
         }
     }
 
-    fun isMadrugada(nowMs: Long = System.currentTimeMillis()): Boolean {
-        val cal = Calendar.getInstance(brasiliaTz).apply { timeInMillis = nowMs }
-        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return minuteOfDay in 30..270 // 00:30 .. 04:30
-    }
+    fun isMadrugada(nowMs: Long = System.currentTimeMillis()): Boolean =
+        isMadrugadaAt(nowMs)
 
     companion object {
         private const val KEY_MODO_RAPIDO_ATE = "boost_until_ms"
         private const val KEY_ROTINAS = "janelas_rotina"
         const val MODO_RAPIDO_DURACAO_MS = 15 * 60 * 1000L
+        private const val MADRUGADA_INICIO_MIN = 30      // 00:30
+        private const val MADRUGADA_FIM_MIN = 4 * 60 + 30 // 04:30
+        private val BRASILIA_TZ: TimeZone = TimeZone.getTimeZone("America/Sao_Paulo")
+
+        fun isMadrugadaAt(nowMs: Long): Boolean {
+            val cal = Calendar.getInstance(BRASILIA_TZ).apply { timeInMillis = nowMs }
+            val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+            return minuteOfDay in MADRUGADA_INICIO_MIN until MADRUGADA_FIM_MIN
+        }
+
+        /**
+         * Calcula o próximo instante exato de despertar às 04:30 (horário de Brasília)
+         * para retomar as atualizações dos widgets após a janela da madrugada (00:30–04:30).
+         */
+        fun nextMorningWakeupMs(nowMs: Long): Long {
+            val cal = Calendar.getInstance(BRASILIA_TZ).apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, 4)
+                set(Calendar.MINUTE, 30)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (cal.timeInMillis <= nowMs) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            return cal.timeInMillis
+        }
     }
 }

@@ -5,25 +5,34 @@ import com.timebus.df.domain.EstadoTrajeto
 import java.io.File
 import kotlinx.serialization.encodeToString
 
-class TrajetoCache(context: Context) {
+interface TrajetoCacheStore {
+    fun getTimetable(routeId: String, allowExpired: Boolean = false): TimetableResponseDto?
+    fun saveTimetable(routeId: String, dto: TimetableResponseDto)
+    fun getTripDetails(tripId: String, allowExpired: Boolean = false): TripDetailsResponseDto?
+    fun saveTripDetails(tripId: String, dto: TripDetailsResponseDto)
+    fun getSnapshot(trajetoId: String): EstadoTrajeto?
+    fun saveSnapshot(trajetoId: String, estado: EstadoTrajeto)
+}
+
+class TrajetoCache(context: Context) : TrajetoCacheStore {
     private val dir = File(context.filesDir, "bus_cache").apply { mkdirs() }
 
-    fun getTimetable(routeId: String, allowExpired: Boolean = false): TimetableResponseDto? =
+    override fun getTimetable(routeId: String, allowExpired: Boolean): TimetableResponseDto? =
         readIfValid("tt_$routeId.json", TTL_TIMETABLE_MS, allowExpired)
 
-    fun saveTimetable(routeId: String, dto: TimetableResponseDto) =
+    override fun saveTimetable(routeId: String, dto: TimetableResponseDto) =
         writeAtomic("tt_$routeId.json", dto)
 
-    fun getTripDetails(tripId: String, allowExpired: Boolean = false): TripDetailsResponseDto? =
+    override fun getTripDetails(tripId: String, allowExpired: Boolean): TripDetailsResponseDto? =
         readIfValid("td_$tripId.json", TTL_TRIP_DETAILS_MS, allowExpired)
 
-    fun saveTripDetails(tripId: String, dto: TripDetailsResponseDto) =
+    override fun saveTripDetails(tripId: String, dto: TripDetailsResponseDto) =
         writeAtomic("td_$tripId.json", dto)
 
-    fun getSnapshot(trajetoId: String): EstadoTrajeto? =
+    override fun getSnapshot(trajetoId: String): EstadoTrajeto? =
         readIfValid("snap_$trajetoId.json", TTL_SNAPSHOT_MS, allowExpired = false)
 
-    fun saveSnapshot(trajetoId: String, estado: EstadoTrajeto) =
+    override fun saveSnapshot(trajetoId: String, estado: EstadoTrajeto) =
         writeAtomic("snap_$trajetoId.json", estado)
 
     private inline fun <reified T> readIfValid(
